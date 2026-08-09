@@ -28,17 +28,17 @@ endif()
 include(FetchContent)
 FetchContent_Declare(libdesktop
     GIT_REPOSITORY https://github.com/ZacWalk/libdesktop.git
-    GIT_TAG        98d1cfdd1b93ccede39a8423db6f2e1a84f3e694
+    GIT_TAG        8d3375e98c329ac28921797190efe800f25e7341
 )
 FetchContent_MakeAvailable(libdesktop)
 
 # Track data, samples and road textures are compiled in as byte arrays and
-# looked up by file name — see pf::embedded_resource_data.
+# looked up by file name — see platform::embedded_resource_data.
 file(GLOB SCR_TRACKS  "${CMAKE_CURRENT_SOURCE_DIR}/Tracks/*.bin")
 file(GLOB SCR_SOUNDS  "${CMAKE_CURRENT_SOURCE_DIR}/Sounds/*.wav")
 file(GLOB SCR_BITMAPS "${CMAKE_CURRENT_SOURCE_DIR}/Bitmap/*.bmp")
 
-platform_add_app(stuntcarracer
+libdesktop_add_app(stuntcarracer
     SOURCES
         src/game.backdrop.cpp
         src/game.cpp
@@ -52,6 +52,8 @@ platform_add_app(stuntcarracer
     OUTPUT_NAME stunt-car-racer-64
     EMBED       ${SCR_TRACKS} ${SCR_SOUNDS} ${SCR_BITMAPS}
 )
+
+target_link_libraries(stuntcarracer PRIVATE libdesktop::ui)
 
 target_include_directories(stuntcarracer PRIVATE src)
 target_compile_options(stuntcarracer PRIVATE /W3 /MP)
