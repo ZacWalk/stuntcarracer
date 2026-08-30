@@ -1177,9 +1177,9 @@ int32_t ConvertAmigaTrack(TrackState& t, const int32_t track)
 		{
 			const double y1 = t.Track[piece].coords[(i * 4)].y - t.Track[piece].coords[(i + 1) * 4].y;
 			const double y2 = t.Track[piece].coords[i * 4 + 1].y - t.Track[piece].coords[(i + 1) * 4 + 1].y;
-			const double y = abs(y1) > abs(y2) ? y1 : y2;
+			const double y = std::abs(y1) > std::abs(y2) ? y1 : y2;
 
-			if (abs(y) >= 640 * PC_FACTOR) t.Track[piece].roadColour[i] = SCR_BASE_COLOUR + 0;
+			if (std::abs(y) >= 640 * PC_FACTOR) t.Track[piece].roadColour[i] = SCR_BASE_COLOUR + 0;
 			else t.Track[piece].roadColour[i] = roadColour;
 		}
 	}

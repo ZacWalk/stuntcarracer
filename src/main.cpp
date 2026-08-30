@@ -26,7 +26,7 @@ std::wstring format(const std::wstring_view fmt, ...)
 
 namespace
 {
-	ui::frame_ptr g_frame;
+	ui::window_frame_ptr g_frame;
 
 	class game_app final : public ui::shell
 	{
@@ -53,12 +53,31 @@ namespace
 					return true;
 				}
 			}
-			return false;
+			// -mcp serves the window to an agent, out of sight unless -mcp-ui:visible asks for it, and -tool: calls
+			// one of its tools.
+			return serve_agent(command_line);
 		}
 
-		int run_console_mode() override { return AppRunTests(); }
+		// The self-tests, or a -tool: call.
+		int run_console_mode() override { return agent() ? shell::run_console_mode() : AppRunTests(); }
 
 		std::vector<ui::command_ptr> make_menus() override { return BuildGameMenu(); }
+
+		// The session runs what the menus run, but Exit would end it: that is left to whoever watches a visible one.
+		std::vector<ui::agent_command> agent_commands() override
+		{
+			auto commands = shell::agent_commands();
+			for (auto& c : commands)
+			{
+				if (!c.command || c.command->id != IDM_EXIT) continue;
+				c.need = ui::agent_tier::refused;
+				c.why = "ends the session: close the session's input instead";
+				c.user_may_run = true;
+			}
+			return commands;
+		}
+
+		std::string agent_view(core::json::writer& json, size_t) override { return AppDescribe(json); }
 
 		ui::element_ptr make_content() override
 		{
@@ -68,9 +87,10 @@ namespace
 
 		bool start(std::string_view) override
 		{
-			if (!AppInit()) return false;
-			g_frame = frame();
-			frame()->window_text(GameWindowTitle(g_soundAvailable));
+			// A window nobody sees - an agent's session out of sight - is not heard either.
+			if (!AppInit(!options().offscreen)) return false;
+			g_frame = window();
+			window()->title(GameWindowTitle(g_soundAvailable));
 			return true;
 		}
 

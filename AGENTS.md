@@ -1,17 +1,20 @@
 # Stunt Car Racer — Agent Instructions
 
-A Windows C++ port of the 1989 racing game on libdesktop's `core`, `platform`,
-`render` and `ui` libraries. [README.md](README.md) covers the game, its
-renderer, building and the licence.
+A C++ port of the 1989 racing game, for Windows and Linux, on libdesktop's
+`core`, `platform`, `render` and `ui` libraries. [README.md](README.md) covers
+the game, its renderer, building and the licence.
 
 ## Layout
 
 - `src/main.cpp` runs the game in a libdesktop `ui::shell`: its menus, the
   canvas the scene is drawn on (`AppDraw`), the fixed step that reads the held
-  driving keys (`AppStep`), and the keys the game takes directly.
+  driving keys (`AppStep`), the keys the game takes directly, and its agent
+  mode (`-mcp`, libdesktop's docs/agent.md), which refuses Exit to an agent and
+  describes the race with `AppDescribe`.
 - `src/game.h` and `src/game*.cpp` are the game, one subject per file; each
   file's header comment says what it holds. `BuildGameMenu` in `game.cpp`
-  builds the menus and their accelerators.
+  builds the menus, their accelerators and each command's id, which names it
+  to an agent and to the self-tests (`game.h`); a null row is a separator.
 - `src/render.scene.*` is the renderer: the game's 3D faces drawn as libdesktop
   polygons by the painter's algorithm. Its comments document the ordering.
 - `Tracks/`, `Sounds/` and `Bitmap/` are compiled in by
@@ -20,8 +23,11 @@ renderer, building and the licence.
 
 ## Build and test
 
-- Verify with `.\dd.ps1 test --label stuntcarracer`, which builds both
-  configurations and runs the headless self-tests (`-test`).
+- Verify with `.\dd.ps1 test --label stuntcarracer` (the same tests as
+  `headless`), which builds both configurations and runs the self-tests
+  (`-test`) and the smoke test of the game's agent session (`-mcp`), and on
+  Linux with `ctest --preset linux-debug` (and `linux-release`) after building
+  those presets: dd's GUI targets are Windows-only.
 - Run them after touching `game.drive.cpp`, `game.track.cpp` or any shared
   physics or track geometry: the chain drop on every track catches a car that
   sinks through or floats above the road.
@@ -33,13 +39,15 @@ renderer, building and the licence.
   `.\dd.ps1 fmt` applies it to `src` and `tests`, given clang-format on PATH
   (Visual Studio installs one in `VC\Tools\Llvm\x64\bin`). Data tables keep
   their hand layout between `// clang-format off` and `// clang-format on`.
-  Both targets build at `/W4` with no warnings, and `.clang-tidy` names the
-  bug-finding and performance checks the code is linted against.
+  Both targets build with no warnings at MSVC's `/W4` and GCC's
+  `-Wall -Wextra`, and `.clang-tidy` names the bug-finding and performance
+  checks the code is linted against.
 - `dd.ps1` and `.dd/` are the upstream [dd](https://github.com/ZacWalk/dd)
   files, with hashes in [docs/dd-upstream.json](docs/dd-upstream.json); do not
   edit them. Keep project configuration in `dd.psd1`. The one dependency,
-  libdesktop, is pinned by the `GIT_TAG` in `CMakeLists.txt`, not in
-  `cmake/dd-dependencies.json`. Upstream dd documents its
+  libdesktop, is pinned in `cmake/dd-dependencies.json`, which also names the
+  sibling `../libdesktop` checkout built in its place when present. Upstream dd
+  documents its
   [CLI and MCP modes](https://github.com/ZacWalk/dd/blob/main/docs/mcp.md#two-modes)
   and [built-in commands](https://github.com/ZacWalk/dd/blob/main/docs/cli.md#commands).
 
@@ -58,6 +66,11 @@ renderer, building and the licence.
   purpose (the car's `VCAR_WIDTH / 4` is 40, not 40.5), so never make one
   floating-point. A conversion warning takes a `static_cast` that keeps the
   value the implicit conversion gave.
+- **`std::abs` for a `double`.** The global `abs` is C's `int abs(int)` under
+  GCC, which truncates a `double` without a word, while MSVC overloads it: the
+  same physics would differ between the systems.
 - Format game text with `format()` from `game.h`. It is standard `vswprintf`,
   so wide-string arguments take `%ls`, and text that overflows its buffer
-  throws instead of truncating.
+  throws instead of truncating. `RenderText` draws it in the 8x8 font at a
+  whole multiple that grows with the window's height (`TEXT_SCALE_HEIGHT`);
+  give anything new it lays out the same multiple.

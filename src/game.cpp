@@ -14,9 +14,13 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <format>
 
 #include "game.h"
 #include "render.scene.h"
+
+#include "libdesktop/core/json_writer.h"
+#include "libdesktop/ui/agent.h"
 
 using namespace std::string_view_literals;
 
@@ -645,7 +649,7 @@ static void StartGame()
 	g_gameMode = GAME_IN_PROGRESS;
 	ResetLapData(g_gameState, OPPONENT);
 	ResetLapData(g_gameState, PLAYER);
-	gameStartTime = platform::monotonic_seconds();
+	gameStartTime = core::now();
 	gameEndTime = 0;
 	g_gameState.boostReserve = g_trackState.StandardBoost;
 	g_gameState.boostUnit = 0;
@@ -660,40 +664,72 @@ static void SelectTrack()
 	bPlayerPaused = bOpponentPaused = bPaused = false;
 }
 
+// The 8x8 font is drawn a whole multiple of its size, one more for each TEXT_SCALE_HEIGHT pixels of height to the
+// nearest, so the text keeps its size against the picture as the window grows and stays crisp.
+constexpr int TEXT_SCALE_HEIGHT = 400;
+
 void RenderText(const double /*fTime*/, const TrackState& track, const GameState& game, const GameModeType GameMode)
 {
 	const int screenW = g_renderer.GetWidth();
 	const int screenH = g_renderer.GetHeight();
+	const int scale = std::max(1, static_cast<int>(std::lround(static_cast<double>(screenH) / TEXT_SCALE_HEIGHT)));
 	constexpr uint32_t textColor = XRGB(255, 255, 0);
-	constexpr int textWidth = 8;
-	constexpr int textHeight = 8;
-	constexpr int hudPadding = 8;
-	constexpr int hudRowHeight = 14;
+	const int textWidth = 8 * scale;
+	const int textHeight = 8 * scale;
+	const int hudPadding = 8 * scale;
+	const int hudRowHeight = 14 * scale;
+
+	auto drawText = [&](const int x, const int y, const std::wstring_view text, const uint32_t color)
+	{
+		g_renderer.DrawGameText(x, y, text, color, scale);
+	};
 
 	auto drawTextRightAligned = [&](const int right, const int y, const std::wstring_view text, const uint32_t color)
 	{
-		g_renderer.DrawGameText(right - static_cast<int>(text.size()) * textWidth, y, text, color);
+		drawText(right - static_cast<int>(text.size()) * textWidth, y, text, color);
 	};
 
 	auto drawTextCentered = [&](const int y, const std::wstring_view text, const uint32_t color)
 	{
 		const int width = static_cast<int>(text.size()) * textWidth;
-		g_renderer.DrawGameText((screenW - width) / 2, y, text, color);
+		drawText((screenW - width) / 2, y, text, color);
+	};
+
+	auto drawTitle = [&](const std::wstring_view text, const uint32_t color)
+	{
+		g_renderer.DrawTextLargeCentered(10 * scale, text, color, 2 * scale);
+	};
+
+	// What the keys do on a screen with no HUD, on the HUD's band: the first of the hints that fits the width.
+	auto drawHint = [&](const std::initializer_list<std::wstring_view> hints)
+	{
+		for (const auto hint : hints)
+		{
+			if (static_cast<int>(hint.size()) * textWidth > screenW - hudPadding * 2) continue;
+			const int top = screenH - hudPadding * 2 - textHeight;
+			g_renderer.BlendRect(0, top, screenW - 1, screenH - 1, XRGB(0, 0, 0), 128);
+			drawTextCentered(top + hudPadding, hint, textColor);
+			return;
+		}
 	};
 
 	if (bShowStats)
 	{
-		g_renderer.DrawGameText(hudPadding, 4, L"Version 1.0", textColor);
+		drawText(hudPadding, 4 * scale, L"Version 1.0", textColor);
+		drawTextRightAligned(screenW - hudPadding, 4 * scale, format(L"FPS: %.1f", g_fps), textColor);
 	}
 
 	switch (GameMode)
 	{
 	case TRACK_MENU:
-		if (track.TrackID != NO_TRACK) g_renderer.DrawTextLargeCentered(10, GetTrackName(track.TrackID), textColor);
-		else g_renderer.DrawTextLargeCentered(10, L"Select a Track", textColor);
+		drawTitle(track.TrackID != NO_TRACK ? GetTrackName(track.TrackID) : L"Select a Track", textColor);
+		drawHint({L"1-8 or Left/Right: track   Up/Down: scenery   S: preview", L"1-8: track   S: preview"});
 		break;
 
-	case TRACK_PREVIEW: g_renderer.DrawTextLargeCentered(10, GetTrackName(track.TrackID), textColor); break;
+	case TRACK_PREVIEW:
+		drawTitle(GetTrackName(track.TrackID), textColor);
+		if (!bPaused) drawHint({L"S: start the race   Esc: track menu", L"S: start   Esc: menu"});
+		break;
 
 	case GAME_IN_PROGRESS:
 	case GAME_OVER:
@@ -703,13 +739,13 @@ void RenderText(const double /*fTime*/, const TrackState& track, const GameState
 		uint32_t titleColor = textColor;
 
 		// Output opponent's name for four seconds at race start
-		if (platform::monotonic_seconds() - gameStartTime < 4.0 && game.opponentsID != NO_OPPONENT)
+		if (core::now() - gameStartTime < 4.0 && game.opponentsID != NO_OPPONENT)
 		{
 			title = GetOpponentName(game.opponentsID);
 		}
 		if (game.lapNumber[PLAYER] > 0) std::swprintf(lapText, std::size(lapText), L"%d", game.lapNumber[PLAYER]);
 
-		const bool compactHud = screenW < 480;
+		const bool compactHud = screenW < 480 * scale;
 		const auto lapBoost = compactHud ? format(L"Lap %ls  Boost %d", lapText, game.boostReserve)
 		                                 : format(L"Lap: %ls   Boost: %d", lapText, game.boostReserve);
 		const auto opponentDistance = compactHud ? format(L"Opp. distance %d", CalculateOpponentsDistance(game))
@@ -724,22 +760,22 @@ void RenderText(const double /*fTime*/, const TrackState& track, const GameState
 
 		if (compactHud)
 		{
-			g_renderer.DrawGameText(hudPadding, hudTop + hudPadding, lapBoost, textColor);
-			g_renderer.DrawGameText(hudPadding, hudTop + hudPadding + hudRowHeight, opponentDistance, textColor);
-			g_renderer.DrawGameText(hudPadding, hudTop + hudPadding + hudRowHeight * 2, speed, textColor);
-			g_renderer.DrawGameText(hudPadding, hudTop + hudPadding + hudRowHeight * 3, damage, textColor);
+			drawText(hudPadding, hudTop + hudPadding, lapBoost, textColor);
+			drawText(hudPadding, hudTop + hudPadding + hudRowHeight, opponentDistance, textColor);
+			drawText(hudPadding, hudTop + hudPadding + hudRowHeight * 2, speed, textColor);
+			drawText(hudPadding, hudTop + hudPadding + hudRowHeight * 3, damage, textColor);
 		}
 		else
 		{
-			g_renderer.DrawGameText(hudPadding, hudTop + hudPadding, lapBoost, textColor);
+			drawText(hudPadding, hudTop + hudPadding, lapBoost, textColor);
 			drawTextRightAligned(screenW - hudPadding, hudTop + hudPadding, speed, textColor);
-			g_renderer.DrawGameText(hudPadding, hudTop + hudPadding + hudRowHeight, opponentDistance, textColor);
+			drawText(hudPadding, hudTop + hudPadding + hudRowHeight, opponentDistance, textColor);
 			drawTextRightAligned(screenW - hudPadding, hudTop + hudPadding + hudRowHeight, damage, textColor);
 		}
 
 		if (game.raceFinished)
 		{
-			const double currentTime = platform::monotonic_seconds();
+			const double currentTime = core::now();
 			if (gameEndTime == 0.0) gameEndTime = currentTime;
 
 			const double diffTime = currentTime - gameEndTime;
@@ -747,8 +783,9 @@ void RenderText(const double /*fTime*/, const TrackState& track, const GameState
 			if (GameMode == GAME_OVER)
 			{
 				title = L"GAME OVER";
-				drawTextCentered(30,
-				                 screenW >= 360 ? L"Use Game menu to return to track menu" : L"Use Game menu to return",
+				drawTextCentered(30 * scale,
+				                 screenW >= 360 * scale ? L"Use Game menu to return to track menu"
+				                                        : L"Use Game menu to return",
 				                 textColor);
 			}
 			else
@@ -761,9 +798,18 @@ void RenderText(const double /*fTime*/, const TrackState& track, const GameState
 			}
 		}
 
-		if (!title.empty()) g_renderer.DrawTextLargeCentered(10, title, titleColor);
+		if (!title.empty()) drawTitle(title, titleColor);
 	}
 	break;
+	}
+
+	// A paused race or preview says so: otherwise it looks as if the game has hung.
+	if (bPaused && (GameMode == TRACK_PREVIEW || GameMode == GAME_IN_PROGRESS))
+	{
+		const int top = screenH / 2 - textHeight * 3;
+		g_renderer.BlendRect(0, top, screenW - 1, top + hudPadding * 2 + textHeight * 4 - 1, XRGB(0, 0, 0), 128);
+		g_renderer.DrawTextLargeCentered(top + hudPadding, L"PAUSED", textColor, 2 * scale);
+		drawTextCentered(top + hudPadding + textHeight * 3, L"O: resume", textColor);
 	}
 }
 
@@ -907,6 +953,42 @@ bool GameIsPaused()
 	return bPaused;
 }
 
+std::string AppDescribe(core::json::writer& json)
+{
+	const char* screen = g_gameMode == TRACK_MENU         ? "track menu"
+	                     : g_gameMode == TRACK_PREVIEW    ? "preview"
+	                     : g_gameMode == GAME_IN_PROGRESS ? "race"
+	                                                      : "game over";
+	const auto track = g_trackState.TrackID != NO_TRACK
+	                       ? core::utf16_to_utf8(std::wstring_view(GetTrackName(g_trackState.TrackID)))
+	                       : std::string();
+	json.text("screen", screen);
+	if (!track.empty()) json.text("track", track);
+	json.boolean("paused", bPaused);
+
+	std::string text = track.empty() ? std::string(screen) : std::format("{}: {}", screen, track);
+	if (g_gameMode == GAME_IN_PROGRESS || g_gameMode == GAME_OVER)
+	{
+		const GameState& game = g_gameState;
+		const auto opponent = game.opponentsID != NO_OPPONENT ? core::utf16_to_utf8(GetOpponentName(game.opponentsID))
+		                                                      : std::string();
+		if (!opponent.empty()) json.text("opponent", opponent);
+		json.integer("lap", game.lapNumber[PLAYER]);
+		json.integer("speed", CalculateDisplaySpeed(game));
+		json.integer("boost", game.boostReserve);
+		json.integer("damage", game.new_damage);
+		json.integer("opponent_distance", CalculateOpponentsDistance(game));
+		json.boolean("outside_camera", bOutsideView);
+		if (game.raceFinished) json.text("result", game.raceWon ? "won" : "lost");
+		text += std::format(", lap {}, speed {}, boost {}, damage {}, opponent distance {}", game.lapNumber[PLAYER],
+		                    CalculateDisplaySpeed(game), game.boostReserve, game.new_damage,
+		                    CalculateOpponentsDistance(game));
+		if (game.raceFinished) text += game.raceWon ? ", race won" : ", race lost";
+	}
+	if (bPaused) text += " (paused)";
+	return text;
+}
+
 void AppStep(const DrivingKeys& keys)
 {
 	lastInput = 0;
@@ -917,7 +999,7 @@ void AppStep(const DrivingKeys& keys)
 	ctrlHeld = keys.ctrl;
 	if (ctrlHeld && (lastInput & KEY_P1_ACCEL)) lastInput |= KEY_P1_BOOST;
 
-	OnFrameMove(platform::monotonic_seconds(), g_trackState, g_gameState);
+	OnFrameMove(core::now(), g_trackState, g_gameState);
 	AfterFrameMove();
 }
 
@@ -993,34 +1075,28 @@ void DestroySoundBuffers(SoundState& s)
 // callbacks are rebuilt when a submenu opens, so enable and checked state never goes stale.
 namespace
 {
-	ui::command_ptr MakeMenuCommand(const std::string_view text, const int id, std::function<void()> invoke = {},
-	                                const bool enable = true, const bool checked = false,
-	                                const char32_t accelerator = 0, const std::string_view displayed_accelerator = {})
+	ui::command_ptr MakeMenuCommand(const std::string_view text, const std::string_view id,
+	                                std::function<void()> invoke = {}, const bool enable = true,
+	                                const bool checked = false, const char32_t accelerator = 0,
+	                                const std::string_view displayed_accelerator = {})
 	{
 		auto command = std::make_shared<ui::command>();
+		command->id = id;
 		command->text = text;
-		command->opaque = id;
+		// Set only for a key the menu does not run, Start Race's S: the menu shows accelerators itself.
+		command->accelerator_text = displayed_accelerator;
+		if (accelerator != 0) command->accelerators.push_back({accelerator, 0});
 		command->invoke = std::move(invoke);
 		command->enable = enable;
 		command->checked = checked;
 		command->checkable = checked;
-		if (accelerator != 0)
-		{
-			command->kba.push_back({accelerator, 0});
-			command->keyboard_accelerator_text = displayed_accelerator.empty()
-			                                         ? platform::format_keyboard_accelerator(command->kba)
-			                                         : std::string(displayed_accelerator);
-		}
-		else if (!displayed_accelerator.empty())
-		{
-			command->keyboard_accelerator_text = displayed_accelerator;
-		}
 		return command;
 	}
 
 	ui::command_ptr MakeMenuSeparator()
 	{
-		return std::make_shared<ui::command>();
+		// The drawn menu draws a null entry as a separator.
+		return nullptr;
 	}
 
 	std::vector<ui::command_ptr> BuildGameMenuItems()
@@ -1046,7 +1122,11 @@ namespace
 				StartGame();
 			}
 		}, (isMenu && hasTrack) || isPreview, false, 0, "S"));
-		game.push_back(MakeMenuCommand("Back to &Menu", IDM_BACK_TO_MENU, []
+		// A restart is a new race on the same track: lap count, boost and the
+		// finish banner go back to their starting values along with the cars.
+		game.push_back(
+			MakeMenuCommand("&Restart Race", IDM_RESTART_RACE, [] { StartGame(); }, isGame || isOver, false, 'Z'));
+		game.push_back(MakeMenuCommand("Back to Track &Menu", IDM_BACK_TO_MENU, []
 		{
 			if (g_gameMode != TRACK_MENU)
 			{
@@ -1061,7 +1141,7 @@ namespace
 		                               false, 'P'));
 		game.push_back(MakeMenuCommand("R&esume", IDM_RESUME, [] { bPaused = false; }, bPaused, false, 'O'));
 		game.push_back(MakeMenuSeparator());
-		game.push_back(MakeMenuCommand("&Reverse Car", IDM_REVERSE_CAR, []
+		game.push_back(MakeMenuCommand("Re&verse Car", IDM_REVERSE_CAR, []
 		{
 			if (g_gameMode == GAME_IN_PROGRESS)
 			{
@@ -1077,8 +1157,9 @@ namespace
 		for (int i = 0; i < NUM_TRACKS; ++i)
 		{
 			const auto track_id = i;
-			track.push_back(MakeMenuCommand(core::utf16_to_utf8(std::wstring_view(GetTrackName(i))),
-			                                IDM_TRACK_FIRST + i, [track_id]
+			const auto name = core::utf16_to_utf8(std::wstring_view(GetTrackName(i)));
+			track.push_back(MakeMenuCommand(ui::escape_mnemonic(name), "track_" + ui::agent_command_name(name),
+			                                [track_id]
 			{
 				if (g_gameMode == TRACK_MENU)
 				{
@@ -1094,8 +1175,10 @@ namespace
 
 		// --- View menu ---
 		std::vector<ui::command_ptr> view;
+		// Space toggles the camera through AppHandleKeyDown, as S starts a race: shown, not bound.
+		const auto space = platform::format_keyboard_accelerator({{platform::keys::SPACE, 0}});
 		view.push_back(MakeMenuCommand("&Outside Camera", IDM_OUTSIDE_VIEW, [] { bOutsideView = !bOutsideView; },
-		                               isGame, bOutsideView));
+		                               isGame, bOutsideView, 0, space));
 		view.push_back(MakeMenuCommand("Show S&tats", IDM_SHOW_STATS, [] { bShowStats = !bShowStats; }, true,
 		                               bShowStats, platform::keys::F5));
 		view.push_back(MakeMenuSeparator());
@@ -1104,7 +1187,7 @@ namespace
 		for (int i = 0; i < 5; ++i)
 		{
 			const auto scenery = i;
-			view.push_back(MakeMenuCommand(scenery_names[i], IDM_SCENERY_FIRST + i,
+			view.push_back(MakeMenuCommand(scenery_names[i], "view_scenery_" + std::to_string(i + 1),
 			                               [scenery] { SetSceneryType(scenery); }, true, GetSceneryType() == scenery));
 		}
 
@@ -1123,11 +1206,6 @@ namespace
 		                                bPlayerPaused, platform::keys::F6));
 		debug.push_back(MakeMenuCommand("Pause &Opponent", IDM_PAUSE_OPPONENT, []
 		{ bOpponentPaused = !bOpponentPaused; }, true, bOpponentPaused, platform::keys::F7));
-		debug.push_back(MakeMenuSeparator());
-		// A restart is a new race on the same track: lap count, boost and the
-		// finish banner go back to their starting values along with the cars.
-		debug.push_back(
-			MakeMenuCommand("&Restart Race", IDM_RESTART_RACE, [] { StartGame(); }, isGame || isOver, false, 'Z'));
 
 		std::vector<ui::command_ptr> menus;
 		const auto make_menu = [](const std::string_view text, std::vector<ui::command_ptr> items)
@@ -1163,7 +1241,7 @@ std::vector<ui::command_ptr> BuildGameMenu()
 	return menus;
 }
 
-bool AppInit()
+bool AppInit(const bool sound)
 {
 	g_renderer.Resize(WINDOW_WIDTH, WINDOW_HEIGHT);
 
@@ -1173,10 +1251,11 @@ bool AppInit()
 	// Create rendering resources
 	CreateResources();
 
-	// Without a usable audio device the game runs silent and its title says so.
-	// A modal warning here stopped start-up before the window existed; on a
-	// machine with no sound, such as a CI runner, the box was all there was.
-	g_soundAvailable = platform::sound_init() && SetupSoundBuffers(g_soundState);
+	// Without a usable audio device, or asked for none, the game runs silent and
+	// its title says so. A modal warning here stopped start-up before the window
+	// existed; on a machine with no sound, such as a CI runner, the box was all
+	// there was.
+	g_soundAvailable = sound && platform::sound_init() && SetupSoundBuffers(g_soundState);
 	return true;
 }
 
@@ -1193,17 +1272,12 @@ void AppDraw(render::draw_context& dc, const core::recti bounds)
 	if (bounds.width() != g_renderer.GetWidth() || bounds.height() != g_renderer.GetHeight())
 		AppHandleFrameSize(bounds.width(), bounds.height());
 
-	const double fTime = platform::monotonic_seconds();
+	const double fTime = core::now();
 	OnFrameRender(g_trackState, g_gameMode, fTime);
-
-	// Draw FPS in top-right corner
-	const auto fpsText = format(L"FPS: %.1f", g_fps);
-	g_renderer.DrawGameText(g_renderer.GetWidth() - 8 - static_cast<int>(fpsText.size()) * 8, 4, fpsText,
-	                        XRGB(255, 255, 0));
 
 	g_renderer.Draw(dc, bounds.top_left());
 
-	// FPS tracking
+	// The frame rate Show Stats shows.
 	g_fpsFrameCount++;
 	if (fTime - g_fpsTime >= 1.0)
 	{
