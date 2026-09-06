@@ -1,34 +1,28 @@
 #pragma once
 
-// The game is a ui application: the shared platform owns the window and the drawn menu bar.
-enum class icon_index : int
-{
-	none
-};
-
-#include "libdesktop/ui.h"
-#include "libdesktop/ui/menu_bar.h"
+#include "libdesktop/platform.h"
 
 //
-// game.h — Shared declarations for the game module.
+// game.h — Shared declarations for the game simulation module.
 //
 // Contents:
 //   - Screen / rendering constants and SCRGB / GetScreenDimensions helpers
-//   - GameModeType enum and IDM_* menu command IDs
+//   - GameModeType enum and read-only GameViewState snapshot
 //   - Fixed-point 3D math constants (MAX_ANGLE, rotation matrix indices)
 //   - COORD_2D / COORD_3D / COORD_XZ / COORD_Y geometry types
 //   - GameState / TrackState / SoundState and other cross-module structs
-//   - Function declarations exported by game.cpp and the game.* modules
+//   - Simulation entry points and control actions exported by game.cpp
 //
 
 #include <cmath>
 #include <cstdint>
+#include <numbers>
+#include <string>
 #include <string_view>
 #include <vector>
 
 struct SoundState;
 class SceneRenderer;
-extern SceneRenderer g_renderer;
 struct RoadTexture;
 
 // ---------------------------------------------------------------------------
@@ -71,12 +65,6 @@ inline void ShowError(const std::wstring_view message, const std::wstring_view t
 	platform::show_error(text);
 }
 
-// Closes the ui frame that owns the game window.
-void GameClose();
-
-// Window presentation policy kept independent of ui frame and native window objects.
-std::string GameWindowTitle(bool sound_available);
-
 bool GameIsPaused();
 
 namespace core::json
@@ -87,6 +75,10 @@ namespace core::json
 // What the window shows, for an agent's ui_state: the screen, the track and, in a race, its state, into an open
 // object and as text.
 std::string AppDescribe(core::json::writer& json);
+// Full driving telemetry (road lateral offset, airborne/chain state, upcoming corners) for race_state and race_step.
+std::string AppDescribeTelemetry(core::json::writer& json);
+// Selects track (0..NUM_TRACKS-1), starts the race, optionally runs past the crane drop, and sets pause state.
+bool AppStartRace(int32_t trackId, bool waitForDrop, bool pauseAfter);
 
 // The game runs happily with no audio device — and the headless tests never
 // create one — so every sound call has to tolerate a buffer that is not there.
@@ -141,18 +133,15 @@ struct DrivingKeys
 	bool ctrl = false;
 };
 
-// Entry points implemented by the game and driven by main.cpp
+// Entry points implemented by the simulation module and driven by main.cpp / game_view.cpp.
 // sound: whether to open the audio device at all.
 bool AppInit(bool sound);
 // One fixed step of the game, with the driving keys held during it.
 void AppStep(const DrivingKeys& keys);
 // The fixed steps a second, which the Speed menu changes.
 double AppStepsPerSecond();
-// Makes the frame for a client area of bounds and draws it there.
-void AppDraw(render::draw_context& dc, core::recti bounds);
 void AppShutdown();
-void AppHandleFrameSize(int cx, int cy);
-void AppHandleKeyDown(char32_t nChar);
+void AppHandleKeyDown(platform::key nChar);
 // The window was minimised: the race stands still, and its engine falls silent.
 void AppIdleMinimized();
 int AppRunTests();
@@ -161,15 +150,12 @@ int AppRunTests();
 // game then runs silent and its window title says so.
 extern bool g_soundAvailable;
 
-// The drawn menu bar, with its accelerators. The ui app owns the returned commands.
-std::vector<ui::command_ptr> BuildGameMenu();
-
 // ---------------------------------------------------------------------------
 // Screen & rendering constants
 // ---------------------------------------------------------------------------
 
 constexpr int32_t SCR_BASE_COLOUR = 26;
-constexpr double PI = 3.14159265358979323846;
+constexpr double PI = std::numbers::pi;
 constexpr double SCR_PI = PI;
 constexpr double FURTHEST_Z = 131072.0f;
 
@@ -189,7 +175,7 @@ ScreenSize GetScreenDimensions(const SceneRenderer& r);
 uint32_t SCRGB(int32_t colour_index);
 
 // ---------------------------------------------------------------------------
-// Game mode & menu commands
+// Game mode, read-only view snapshot & simulation control actions
 // ---------------------------------------------------------------------------
 
 enum GameModeType
@@ -200,25 +186,70 @@ enum GameModeType
 	GAME_OVER
 };
 
-// A menu command's id names it to an agent and to the self-tests. Each is the name an agent read from the menu and
-// row before commands had ids, so a session's names stayed the same. A track's is track_ and its name,
-// track_little_ramp, and a scenery's view_scenery_1 to view_scenery_5.
-constexpr std::string_view IDM_START_RACE = "game_start_race";
-constexpr std::string_view IDM_RESTART_RACE = "game_restart_race";
-constexpr std::string_view IDM_BACK_TO_MENU = "game_back_to_menu";
-constexpr std::string_view IDM_PAUSE = "game_pause";
-constexpr std::string_view IDM_RESUME = "game_resume";
-constexpr std::string_view IDM_REVERSE_CAR = "game_reverse_car";
-constexpr std::string_view IDM_EXIT = "game_exit";
+struct GameState;
+struct TrackState;
 
-constexpr std::string_view IDM_OUTSIDE_VIEW = "view_outside_camera";
-constexpr std::string_view IDM_SHOW_STATS = "view_show_stats";
+// Read-only snapshot of simulation state consumed by game_view.cpp for
+// rendering, HUD layout and menu enable/checked state.
+struct GameViewState
+{
+	GameModeType mode = TRACK_MENU;
+	bool paused = false;
+	bool playerPaused = false;
+	bool opponentPaused = false;
+	bool outsideView = false;
+	int32_t frameGap = 0;
+	double gameStartTime = 0.0;
+	double gameEndTime = 0.0;
+	uint64_t trackRevision = 0;
 
-constexpr std::string_view IDM_SPEED_INCREASE = "speed_increase_speed";
-constexpr std::string_view IDM_SPEED_DECREASE = "speed_decrease_speed";
+	// Viewpoint in render-space world units; angles in radians.
+	double viewpointX = 0.0;
+	double viewpointY = 0.0;
+	double viewpointZ = 0.0;
+	double viewpointXAngle = 0.0;
+	double viewpointYAngle = 0.0;
+	double viewpointZAngle = 0.0;
+	// LookAt target for menu/preview in render-space world units (same Y convention as viewpointY).
+	double targetX = 0.0;
+	double targetY = 0.0;
+	double targetZ = 0.0;
 
-constexpr std::string_view IDM_PAUSE_PLAYER = "debug_pause_player";
-constexpr std::string_view IDM_PAUSE_OPPONENT = "debug_pause_opponent";
+	// Player car pose (world units; yaw/pitch/roll in MAX_ANGLE units).
+	double playerX = 0.0;
+	double playerY = 0.0;
+	double playerZ = 0.0;
+	double playerYawAngle = 0.0;
+	double renderCarY = 0.0;
+	double renderXAngle = 0.0;
+	double renderZAngle = 0.0;
+	double renderWheelY[4] = {};
+
+	// Opponent car pose (world units; angles in radians).
+	double opponentX = 0.0;
+	double opponentY = 0.0;
+	double opponentZ = 0.0;
+	double opponentXAngle = 0.0;
+	double opponentYAngle = 0.0;
+	double opponentZAngle = 0.0;
+};
+
+GameViewState GetGameViewState();
+const GameState& GetGameState();
+const TrackState& GetTrackState();
+
+// Simulation control actions invoked by UI menus and key bindings.
+void GameStartOrPreview();
+void GameRestartRace();
+void GameBackToMenu();
+void GameSetPaused(bool paused);
+void GameReverseCar();
+bool GameSelectTrack(int32_t trackId);
+void GameToggleOutsideView();
+void GameIncreaseSpeed();
+void GameDecreaseSpeed();
+void GameTogglePausePlayer();
+void GameTogglePauseOpponent();
 
 // ---------------------------------------------------------------------------
 // 3D math: rotations, angles, world coordinates
@@ -675,12 +706,9 @@ void SetSceneryType(int32_t type);
 // ---------------------------------------------------------------------------
 
 void InitialiseData(TrackState& t);
-void CreateResources();
-void FreeResources();
 
 bool SetupSoundBuffers(SoundState& s);
 void DestroySoundBuffers(SoundState& s);
 void FreeData(SoundState& s, TrackState& t);
 
 void OnFrameMove(double fTime, const TrackState& t, const GameState& p);
-void OnFrameRender(const TrackState& t, GameModeType GameMode, double fTime);

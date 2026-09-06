@@ -6,6 +6,8 @@
 
 #include "game.h" // Point2D, XRGB
 
+#include "libdesktop/render.h"
+
 #include <cstdint>
 #include <cstring>
 #include <vector>
