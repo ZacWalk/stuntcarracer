@@ -64,9 +64,10 @@ ctest --preset linux-release     # the gate; linux-debug / macos-debug for Debug
 ```
 
 The gate is the game's own `-test` mode - physics on every track, the menus,
-pausing, window presentation and the scene's drawing order, with no window - and
-`stuntcarracer-agent`, libdesktop's smoke test of the game's agent session
-(Python 3.9+). `ctest --preset debug -L headless -V --no-tests=error` reruns it
+pausing, window presentation and the scene's drawing order, with no window -
+`stuntcarracer-agent`, libdesktop's smoke test of the game's agent session, and
+`stuntcarracer-mcp`, which drives a race through the game's own tools (both
+Python 3.9+). `ctest --preset debug -L headless -V --no-tests=error` reruns it
 without building (`release`, `linux-debug`, `linux-release`); run directly, pipe
 both streams so that PowerShell waits:
 `& .\exe\stunt-car-racer-64.exe -test 2>&1 | Out-Host; $LASTEXITCODE`.
