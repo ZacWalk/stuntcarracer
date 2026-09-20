@@ -326,10 +326,143 @@ static void keys_need_a_track_to_preview(dd_test* t)
 	scr_test_end();
 }
 
+/* A paused race holds its car, its render state and its camera: steps taken while it is paused move none of them. */
+typedef struct race_view
+{
+	scr_view view;
+	scr_pose car;
+	double road_heights[3];
+	double actual_heights[3];
+	int32_t piece;
+} race_view;
+
+static race_view snapshot_race(void)
+{
+	const scr_game* game = scr_game_state();
+	race_view snap;
+	memset(&snap, 0, sizeof snap);
+	snap.view = scr_view_state();
+	snap.car = scr_player_pose();
+	snap.road_heights[0] = game->front_left_road_height;
+	snap.road_heights[1] = game->front_right_road_height;
+	snap.road_heights[2] = game->rear_road_height;
+	snap.actual_heights[0] = game->front_left_actual_height;
+	snap.actual_heights[1] = game->front_right_actual_height;
+	snap.actual_heights[2] = game->rear_actual_height;
+	snap.piece = game->player_current_piece;
+	return snap;
+}
+
+static bool race_view_equal(const race_view* a, const race_view* b)
+{
+	if (a->view.mode != b->view.mode || a->view.paused != b->view.paused ||
+	    a->view.player_paused != b->view.player_paused || a->view.opponent_paused != b->view.opponent_paused ||
+	    a->view.outside_view != b->view.outside_view || a->view.frame_gap != b->view.frame_gap ||
+	    a->view.race_steps != b->view.race_steps || a->view.game_end_time != b->view.game_end_time ||
+	    a->view.track_revision != b->view.track_revision || a->view.viewpoint_x != b->view.viewpoint_x ||
+	    a->view.viewpoint_y != b->view.viewpoint_y || a->view.viewpoint_z != b->view.viewpoint_z ||
+	    a->view.viewpoint_x_angle != b->view.viewpoint_x_angle ||
+	    a->view.viewpoint_y_angle != b->view.viewpoint_y_angle ||
+	    a->view.viewpoint_z_angle != b->view.viewpoint_z_angle || a->view.target_x != b->view.target_x ||
+	    a->view.target_y != b->view.target_y || a->view.target_z != b->view.target_z ||
+	    a->view.player_x != b->view.player_x || a->view.player_y != b->view.player_y ||
+	    a->view.player_z != b->view.player_z || a->view.player_yaw_angle != b->view.player_yaw_angle ||
+	    a->view.render_car_y != b->view.render_car_y || a->view.render_x_angle != b->view.render_x_angle ||
+	    a->view.render_z_angle != b->view.render_z_angle || a->view.opponent_x != b->view.opponent_x ||
+	    a->view.opponent_y != b->view.opponent_y || a->view.opponent_z != b->view.opponent_z ||
+	    a->view.opponent_x_angle != b->view.opponent_x_angle || a->view.opponent_y_angle != b->view.opponent_y_angle ||
+	    a->view.opponent_z_angle != b->view.opponent_z_angle || a->car.x != b->car.x || a->car.y != b->car.y ||
+	    a->car.z != b->car.z || a->car.x_angle != b->car.x_angle || a->car.y_angle != b->car.y_angle ||
+	    a->car.z_angle != b->car.z_angle || a->piece != b->piece)
+	{
+		return false;
+	}
+	for (size_t i = 0; i < 3; ++i)
+	{
+		if (a->road_heights[i] != b->road_heights[i] || a->actual_heights[i] != b->actual_heights[i])
+		{
+			return false;
+		}
+	}
+	for (size_t i = 0; i < 4; ++i)
+	{
+		if (a->view.render_wheel_y[i] != b->view.render_wheel_y[i])
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static void paused_view_is_frozen(dd_test* t)
+{
+	if (!scr_test_begin(t, 1))
+	{
+		return;
+	}
+	if (!DD_EXPECT(t, scr_start_race(LITTLE_RAMP, true, false)))
+	{
+		scr_test_end();
+		return;
+	}
+	/* Driving through a curve leaves the render angles still settling toward the car's. */
+	const scr_keys drive = {.up = true, .left = true};
+	for (int step = 0; step < 60; ++step)
+	{
+		scr_app_step(&drive);
+	}
+	scr_game_set_paused(true);
+	const race_view before = snapshot_race();
+	const scr_keys input = {.up = true, .right = true, .ctrl = true};
+	for (int step = 0; step < 40; ++step)
+	{
+		scr_app_step(&input);
+	}
+	const race_view after = snapshot_race();
+	DD_EXPECT(t, race_view_equal(&before, &after));
+	scr_game_back_to_menu();
+	scr_test_end();
+}
+
+/* A race started paused before its drop has its car on the crane, as its first step would place it: it rests on its
+   chains, not the road, and the drop follows once the race resumes. */
+static void paused_start_places_car(dd_test* t)
+{
+	if (!scr_test_begin(t, 1))
+	{
+		return;
+	}
+	if (!DD_EXPECT(t, scr_start_race(LITTLE_RAMP, false, true)))
+	{
+		scr_test_end();
+		return;
+	}
+	const scr_game* game = scr_game_state();
+	const scr_track* track = scr_track_state();
+	const scr_piece* start = &track->pieces[track->players_start_piece];
+	const scr_pose car = scr_player_pose();
+	DD_EXPECT(t, scr_view_state().paused && game->on_chains && !game->drop_start_done && !game->touching_road);
+	DD_EXPECT_EQ_I64(t, track->players_start_piece, game->player_current_piece);
+	DD_EXPECT(t, car.x >= start->x * WORLD_CUBE_SIZE && car.x < (start->x + 1) * WORLD_CUBE_SIZE);
+	DD_EXPECT(t, car.z >= start->z * WORLD_CUBE_SIZE && car.z < (start->z + 1) * WORLD_CUBE_SIZE);
+
+	scr_game_set_paused(false);
+	const scr_keys none = {0};
+	for (int step = 0; step < 200 && (game->on_chains || !game->drop_start_done); ++step)
+	{
+		scr_app_step(&none);
+	}
+	DD_EXPECT(t, !game->on_chains && game->drop_start_done);
+	scr_game_back_to_menu();
+	scr_test_end();
+}
+
 static const dd_test_case kCommandCases[] = {
 	{"menu_shortcuts", menu_shortcuts},
 	{"pause_ends_with_race", pause_ends_with_race},
 	{"pause_freezes_race_effects", pause_freezes_race_effects},
+	{"paused_view_is_frozen", paused_view_is_frozen},
+	{"paused_start_places_car", paused_start_places_car},
 	{"keys_need_a_track_to_preview", keys_need_a_track_to_preview},
 	{"finish_stops_race_and_keeps_result", finish_stops_race_and_keeps_result},
 	{"window_presentation", window_presentation},

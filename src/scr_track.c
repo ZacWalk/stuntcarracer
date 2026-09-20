@@ -1808,10 +1808,15 @@ static void UpdateDrawBridgeYCoords(scr_track* t, const int32_t piece, const int
 	}
 }
 
-void scr_reset_draw_bridge(scr_track* t, scr_game* p)
+void scr_draw_bridge_reset_clock(void)
 {
 	on_draw_bridge_offset = 0;
 	draw_bridge_frame_count = 0;
+}
+
+void scr_reset_draw_bridge(scr_track* t, scr_game* p)
+{
+	scr_draw_bridge_reset_clock();
 
 	// Set car's position to start piece, so that Draw Bridge will move
 	p->player_current_piece = p->opponents_current_piece = t->players_start_piece;
@@ -1843,8 +1848,13 @@ void scr_set_track_files(const dd_view_u8 files[NUM_TRACKS])
 	}
 }
 
+// The sections the car may be put down on, by template: a template whose byte has bit 7 set is passed over going back
+// from the start piece.
+static const uint8_t kCarSections[16] = {0x00, 0x80, 0x20, 0xc0, 0x00, 0x73, 0x80, 0xc0,
+                                         0xa9, 0x59, 0x00, 0x02, 0xa9, 0x5e, 0x85, 0x4b};
+
 // A track's data indexes the track's pieces and the piece templates: it holds at least one piece and no more than a
-// track has room for, starts on one of them, and gives each a template with a shape.
+// track has room for, starts on one of them, gives each a template with a shape, and has one the car can be put on.
 static bool AmigaTrackDataValid(const int32_t track)
 {
 	if (track < 0 || track >= NUM_TRACKS || s_trackFiles[track].len < TRACK_FILE_SIZE)
@@ -1859,6 +1869,7 @@ static bool AmigaTrackDataValid(const int32_t track)
 		return false;
 	}
 
+	bool placeable = false;
 	const uint8_t* angleAndTemplate = buffer + 2 + MAX_PIECES_PER_TRACK;
 	for (int32_t piece = 0; piece < numPieces; piece++)
 	{
@@ -1868,8 +1879,9 @@ static bool AmigaTrackDataValid(const int32_t track)
 		{
 			return false;
 		}
+		placeable = placeable || !(kCarSections[templateNum] & 0x80);
 	}
-	return true;
+	return placeable;
 }
 
 static void ReadAmigaTrackData(scr_track* t, const int32_t track)
@@ -1928,11 +1940,9 @@ static void ReadAmigaTrackData(scr_track* t, const int32_t track)
 
 void scr_track_reset(scr_track* t)
 {
-	static const uint8_t sections[16] = {0x00, 0x80, 0x20, 0xc0, 0x00, 0x73, 0x80, 0xc0,
-	                                     0xa9, 0x59, 0x00, 0x02, 0xa9, 0x5e, 0x85, 0x4b};
 	memset(t, 0, sizeof(*t));
 	t->track_id = NO_TRACK;
-	memcpy(t->sections_car_can_be_put_on, sections, sizeof(sections));
+	memcpy(t->sections_car_can_be_put_on, kCarSections, sizeof kCarSections);
 }
 
 void scr_track_module_reset(void)

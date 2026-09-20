@@ -1,5 +1,6 @@
 /* Stunt Car Racer - the application: its window, the one view in it - the menu bar over the canvas the game paints -
    the fixed step that runs the game and the keys it reads, and the agent's tools over the race. */
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -33,7 +34,8 @@ enum
 	SCR_TEXT_CAP = 8192,  /* the text of a reply: the race, its telemetry */
 	SCR_MIN_W = 320,
 	SCR_MIN_H = 240,
-	SCR_TRACK_NAME_CAP = 64
+	SCR_TRACK_NAME_CAP = 64,
+	SCR_MAX_FRAMES = 250, /* the most steps one race_step runs */
 };
 
 /* The window's one view: a column holding the menu bar and the canvas the game paints under it. */
@@ -260,7 +262,7 @@ static void app_step(void* context)
 	keys.down = held(PF_KEY_DOWN, app.tapped.down);
 	keys.ctrl = held(PF_KEY_CONTROL, app.tapped.ctrl);
 	memset(&app.tapped, 0, sizeof app.tapped);
-	scr_app_step(&keys);
+	(void)scr_advance_frames(1, &keys);
 
 	/* The Speed menu changes the rate between steps. */
 	const double rate = scr_steps_per_second();
@@ -295,6 +297,13 @@ static bool game_ready(ui_agent_result* result)
 static char lower_ascii(const char c)
 {
 	return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
+}
+
+/* Whether v is a whole number from min to max: NaN, an infinity and a fraction are refused, so converting v to an integer
+   of that range cannot overflow. */
+static bool whole_in_range(const double v, const double min, const double max)
+{
+	return v >= min && v <= max && floor(v) == v;
 }
 
 /* Track names match in full, without regard to ASCII case. */
@@ -360,8 +369,14 @@ static void tool_race_start(void* context, ui_agent_call* call)
 		ui_agent_result_fail(result, dd_string_cstr(message));
 		return;
 	}
-	double seed;
-	if (ui_agent_arg_number(call, dd_string_cstr("seed"), &seed))
+	double seed = 0.0;
+	const bool seeded = ui_agent_arg_number(call, dd_string_cstr("seed"), &seed);
+	if (seeded && !whole_in_range(seed, 0.0, (double)UINT32_MAX))
+	{
+		ui_agent_result_fail(result, dd_string_cstr("seed must be a whole number from 0 to 4294967295."));
+		return;
+	}
+	if (seeded)
 	{
 		scr_game_reset_all((uint32_t)seed);
 	}
@@ -389,9 +404,12 @@ static void tool_race_step(void* context, ui_agent_call* call)
 		ui_agent_result_fail(result, dd_string_cstr("No race in progress. Use race_start first."));
 		return;
 	}
-	double number = 5.0;
-	(void)ui_agent_arg_number(call, dd_string_cstr("frames"), &number);
-	const int32_t frames = (int32_t)number;
+	double frames = 5.0;
+	if (ui_agent_arg_number(call, dd_string_cstr("frames"), &frames) && !whole_in_range(frames, 1.0, SCR_MAX_FRAMES))
+	{
+		ui_agent_result_fail(result, dd_string_cstr("frames must be a whole number from 1 to 250."));
+		return;
+	}
 	scr_keys input;
 	input.left = ui_agent_arg_flag(call, dd_string_cstr("left"), false);
 	input.right = ui_agent_arg_flag(call, dd_string_cstr("right"), false);
@@ -404,10 +422,7 @@ static void tool_race_step(void* context, ui_agent_call* call)
 	}
 
 	scr_game_set_paused(false);
-	for (int32_t i = 0; i < frames && scr_view_state().mode == GAME_IN_PROGRESS; ++i)
-	{
-		scr_app_step(&input);
-	}
+	(void)scr_advance_frames((int32_t)frames, &input);
 	if (scr_view_state().mode == GAME_IN_PROGRESS)
 	{
 		scr_game_set_paused(ui_agent_arg_flag(call, dd_string_cstr("pause_after"), true));

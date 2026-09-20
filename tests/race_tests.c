@@ -188,6 +188,17 @@ typedef struct race_line
 	uint64_t digest;
 } race_line;
 
+/* Steps the race a line describes, from its start, folding each state into f. */
+static void play_steps(const race_line* race, fnv* f)
+{
+	for (uint32_t n = 0; n < race->steps; ++n)
+	{
+		const scr_keys keys = script_keys(race->script, n);
+		scr_game_step(&keys);
+		fold_state(f);
+	}
+}
+
 /* Plays a race and returns its digest; false when the track would not start. */
 static bool run_race(const race_line* race, uint64_t* digest)
 {
@@ -197,14 +208,22 @@ static bool run_race(const race_line* race, uint64_t* digest)
 		return false;
 	}
 	fnv f = {0xcbf29ce484222325ull};
-	for (uint32_t n = 0; n < race->steps; ++n)
-	{
-		const scr_keys keys = script_keys(race->script, n);
-		scr_game_step(&keys);
-		fold_state(&f);
-	}
+	play_steps(race, &f);
 	scr_game_back_to_menu();
 	*digest = f.h;
+	return true;
+}
+
+/* Starts a race as the menu does, with the game left as it is: the random numbers are seeded as a fresh process's are,
+   and whatever the race before left behind stays. */
+static bool start_without_reset(const race_line* race, fnv* f)
+{
+	scr_srand(race->seed);
+	if (!scr_start_race(race->track, false, false))
+	{
+		return false;
+	}
+	play_steps(race, f);
 	return true;
 }
 
@@ -441,9 +460,135 @@ static void replay_is_repeatable(dd_test* t)
 	scr_test_end();
 }
 
+/* A race started after another, or restarted mid-race, replays as a fresh process's race does with the same seed: nothing
+   the race before left behind - the opponent's steering, the Draw Bridge, the car's tilt and contact flags - carries in. */
+static void restart_replays_fresh_race(dd_test* t)
+{
+	if (!scr_test_begin(t, 1))
+	{
+		return;
+	}
+	for (int32_t track = 0; track < NUM_TRACKS; ++track)
+	{
+		const race_line race = {track, 7, 600, SCRIPT_WEAVE, false, 0};
+		const race_line other = {(track + 1) % NUM_TRACKS, 3, 1500, SCRIPT_BOOST, false, 0};
+		const race_line dirty = {track, 9, 1500, SCRIPT_BOOST, false, 0};
+		uint64_t fresh = 0;
+		uint64_t ignored = 0;
+		const bool ran = run_race(&race, &fresh) && run_race(&other, &ignored);
+
+		fnv after_other = {0xcbf29ce484222325ull};
+		const bool started = ran && start_without_reset(&race, &after_other);
+		scr_test_expect_track(t, started, track, "a race starts after another race", __FILE__, __LINE__);
+		scr_test_expect_track(t, started && after_other.h == fresh, track,
+		                      "a race started after another replays as a fresh one", __FILE__, __LINE__);
+
+		fnv scratch = {0xcbf29ce484222325ull};
+		fnv restarted = {0xcbf29ce484222325ull};
+		const bool dirtied = start_without_reset(&dirty, &scratch);
+		scr_srand(race.seed);
+		scr_game_restart_race();
+		play_steps(&race, &restarted);
+		scr_game_back_to_menu();
+		scr_test_expect_track(t, dirtied && restarted.h == fresh, track,
+		                      "a race restarted mid-race replays as a fresh one", __FILE__, __LINE__);
+	}
+	scr_test_end();
+}
+
+static void read_speed_tables(uint8_t out[NUM_TRACKS][MAX_PIECES_PER_TRACK])
+{
+	for (int32_t track = 0; track < NUM_TRACKS; ++track)
+	{
+		for (int32_t piece = 0; piece < MAX_PIECES_PER_TRACK; ++piece)
+		{
+			out[track][piece] = scr_opponent_speed_value(track, piece);
+		}
+	}
+}
+
+static void clear_speed_tables(void)
+{
+	for (int32_t track = 0; track < NUM_TRACKS; ++track)
+	{
+		for (int32_t piece = 0; piece < MAX_PIECES_PER_TRACK; ++piece)
+		{
+			scr_opponent_set_speed_value(track, piece, 0);
+		}
+	}
+}
+
+/* An unseeded race, after the application starts, has the opponent's speed tables: a table left zero brakes the
+   opponent to a stop, so the opponent must drive on. */
+static void unseeded_race_drives_opponent(dd_test* t)
+{
+	if (!scr_test_begin(t, 1))
+	{
+		return;
+	}
+	static uint8_t seeded[NUM_TRACKS][MAX_PIECES_PER_TRACK];
+	static uint8_t tables[NUM_TRACKS][MAX_PIECES_PER_TRACK];
+	scr_game_reset_all(1);
+	read_speed_tables(seeded);
+
+	clear_speed_tables();
+	if (DD_EXPECT(t, scr_app_init(false)))
+	{
+		read_speed_tables(tables);
+		DD_EXPECT(t, memcmp(tables, seeded, sizeof seeded) == 0);
+	}
+
+	clear_speed_tables();
+	if (DD_EXPECT(t, scr_start_race(LITTLE_RAMP, true, false)))
+	{
+		read_speed_tables(tables);
+		DD_EXPECT(t, memcmp(tables, seeded, sizeof seeded) == 0);
+
+		const scr_keys none = {0};
+		int32_t piece = scr_game_state()->opponents_current_piece;
+		int passed = 0;
+		for (int step = 0; step < 300; ++step)
+		{
+			scr_app_step(&none);
+			if (scr_game_state()->opponents_current_piece != piece)
+			{
+				piece = scr_game_state()->opponents_current_piece;
+				++passed;
+			}
+		}
+		DD_EXPECT(t, passed >= 3);
+	}
+	scr_app_shutdown();
+	scr_test_end();
+}
+
+/* A step run stops once the race it is in has reached its results screen, which comes 150 steps after the finish. */
+static void advance_frames_stops_at_game_over(dd_test* t)
+{
+	if (!scr_test_begin(t, 1))
+	{
+		return;
+	}
+	const scr_keys none = {0};
+	if (!DD_EXPECT(t, scr_start_race(LITTLE_RAMP, true, false)))
+	{
+		scr_test_end();
+		return;
+	}
+	DD_EXPECT_EQ_I64(t, 10, scr_advance_frames(10, &none));
+	scr_game_state_mut()->race_finished = true;
+	const int32_t run = scr_advance_frames(400, &none);
+	DD_EXPECT(t, scr_view_state().mode == GAME_OVER && run == 151);
+	scr_game_back_to_menu();
+	scr_test_end();
+}
+
 static const dd_test_case kRaceCases[] = {
 	{"golden_races", golden_races},
 	{"replay_is_repeatable", replay_is_repeatable},
+	{"restart_replays_fresh_race", restart_replays_fresh_race},
+	{"unseeded_race_drives_opponent", unseeded_race_drives_opponent},
+	{"advance_frames_stops_at_game_over", advance_frames_stops_at_game_over},
 };
 
 const dd_test_suite scr_race_suite = {"race", kRaceCases, sizeof kRaceCases / sizeof kRaceCases[0]};

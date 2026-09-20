@@ -179,6 +179,7 @@ void scr_reset_player(scr_game* player)
 	// calculated
 	player->off_left = 0, player->off_right = 0;
 	player->wheel_off_road = 0, player->distance_off_road = 0;
+	player->any_wheel_off_road = false;
 	player->at_side_byte = 0, player->which_side_byte = 0;
 	player->smaller_limit_required = false;
 
@@ -259,7 +260,8 @@ scr_pose scr_car_behaviour(scr_track* track, scr_game* game, scr_sound* sound, c
 	// scr_pose and game.player_x/y/z all live in render-space world units.
 	// No boundary unit conversion is needed.
 
-	// temporarily set game values to values provided when required
+	// temporarily set game values to the pose the caller holds when required. Its x and z angles are scr_car_pose's,
+	// negated for drawing, and are taken as they are: a car turned round on a slope pitches and rolls the other way.
 	if (game->initialise_player)
 	{
 		game->initialise_player = false;
@@ -285,24 +287,7 @@ scr_pose scr_car_behaviour(scr_track* track, scr_game* game, scr_sound* sound, c
 
 		const int32_t restart_piece = game->off_track_count > OFF_TRACK_LIMIT ? game->player_current_piece
 		                                                                      : track->players_start_piece;
-		PositionCarAbovePiece(track, game, restart_piece);
-		game->drop_start_done = false;
-		game->on_chains = true;
-		game->chain_height_remaining = 48.0; // render-space Y units (0xc00*256/LOCAL_Y_FACTOR = 0x30000 internal)
-
-		// Initialize road heights properly to avoid corrupted averaging
-		// (road heights were reset to OFF_ROAD_HEIGHT, which corrupts the
-		// first frames of CalculateRoadWheelHeight's averaging)
-		{
-			const scr_rotation rot = scr_yxz_rotation(game->player_x_angle, game->player_y_angle, game->player_z_angle);
-			const double saved_z_speed = game->player_z_speed;
-			game->player_z_speed = 0xA00; // bypass averaging in CalculateRoadWheelHeight
-			CalculateWheelXZOffsets(game, &rot);
-			CalculateRoadWheelHeights(track, game);
-			game->player_z_speed = saved_z_speed;
-		}
-
-		game->off_track_count = 0;
+		scr_place_on_chains(track, game, restart_piece);
 	}
 
 	if (game->on_chains)
@@ -352,21 +337,21 @@ scr_pose scr_car_behaviour(scr_track* track, scr_game* game, scr_sound* sound, c
 		game->drop_start_done = true;
 	}
 
-	scr_pose result;
+	return scr_car_pose(game);
+}
 
+scr_pose scr_car_pose(const scr_game* game)
+{
 	// All of game.player_x/y/z are already in render-space.
-	result.x = game->player_x;
-	result.y = game->player_y;
-	result.z = game->player_z;
-
 	// Reverse x and z angle because StuntCarRacer's DrawWorld rotates around x and z in
 	// the opposite direction to the trig. coefficients calculated by StuntCarRacer's
 	// scr_car_behaviour (i.e. clockwise becomes anti-clockwise or vice-versa)
-	result.x_angle = scr_wrap_angle(-game->player_x_angle);
-	result.y_angle = scr_wrap_angle(game->player_y_angle);
-	result.z_angle = scr_wrap_angle(-game->player_z_angle);
-
-	return result;
+	return (scr_pose){game->player_x,
+	                  game->player_y,
+	                  game->player_z,
+	                  scr_wrap_angle(-game->player_x_angle),
+	                  scr_wrap_angle(game->player_y_angle),
+	                  scr_wrap_angle(-game->player_z_angle)};
 }
 
 enum
@@ -660,9 +645,14 @@ static void CalculateRoadWheelHeights(scr_track* track, scr_game* player)
 	wheel_pos[REAR].y = player->rear_road_height;
 
 	// calculate world road height at wheel positions
+	player->any_wheel_off_road = false;
 	for (int32_t i = 0; i < NUM_WHEEL_POSITIONS; i++)
 	{
 		const double height = CalculateWorldRoadHeight(track, player, i, wheel_pos[i].x, wheel_pos[i].z);
+		if (player->wheel_off_road)
+		{
+			player->any_wheel_off_road = true;
+		}
 
 		wheel_pos[i].y = CalculateRoadWheelHeight(player, height, wheel_pos[i].y);
 
@@ -2512,22 +2502,20 @@ static CurveMeasurements CalcCurveMeasurements(const scr_track* track, const int
 
 static void PositionCarAbovePiece(scr_track* track, scr_game* player, int32_t piece)
 {
-	// Find section to lower car onto
-	for (;;)
+	// Find section to lower car onto. The walk goes back past each section the car may not be put on, and goes no further
+	// than the track's pieces: AmigaTrackDataValid refuses a track with none it can use.
+	for (int32_t step = 0; step < track->num_pieces; step++)
 	{
 		const int32_t t = scr_piece_angle_and_template(piece) & 0xf; // templateNum
-		if (track->sections_car_can_be_put_on[t] & 0x80)
-		{
-			// go to previous piece if already at first surface
-			piece--;
-			if (piece < 0)
-			{
-				piece = track->num_pieces - 1;
-			}
-		}
-		else
+		if (!(track->sections_car_can_be_put_on[t] & 0x80))
 		{
 			break;
+		}
+		// go to previous piece if already at first surface
+		piece--;
+		if (piece < 0)
+		{
+			piece = track->num_pieces - 1;
 		}
 	}
 
@@ -2586,6 +2574,28 @@ static void PositionCarAbovePiece(scr_track* track, scr_game* player, int32_t pi
 	const double cos_y = cos(ry);
 	player->player_x += 160.0 * cos_y;
 	player->player_z -= 160.0 * sin_y;
+}
+
+void scr_place_on_chains(scr_track* track, scr_game* game, const int32_t piece)
+{
+	PositionCarAbovePiece(track, game, piece);
+	game->drop_start_done = false;
+	game->on_chains = true;
+	game->chain_height_remaining = 48.0; // render-space Y units (0xc00*256/LOCAL_Y_FACTOR = 0x30000 internal)
+
+	// Initialize road heights properly to avoid corrupted averaging
+	// (road heights were reset to OFF_ROAD_HEIGHT, which corrupts the
+	// first frames of CalculateRoadWheelHeight's averaging)
+	{
+		const scr_rotation rot = scr_yxz_rotation(game->player_x_angle, game->player_y_angle, game->player_z_angle);
+		const double saved_z_speed = game->player_z_speed;
+		game->player_z_speed = 0xA00; // bypass averaging in CalculateRoadWheelHeight
+		CalculateWheelXZOffsets(game, &rot);
+		CalculateRoadWheelHeights(track, game);
+		game->player_z_speed = saved_z_speed;
+	}
+
+	game->off_track_count = 0;
 }
 
 int32_t scr_display_speed(const scr_game* player)
@@ -2988,7 +2998,7 @@ void scr_game_init(scr_game* game)
 	game->opponents_id = NO_OPPONENT;
 }
 
-// The state below, back to the values a process starts with; a seeded race replays only from them.
+// The state below, back to the values a process starts with: every race starts from them, as a seeded replay does.
 void scr_drive_reset(void)
 {
 	damaged_limit = 10;

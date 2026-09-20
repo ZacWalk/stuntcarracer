@@ -530,6 +530,9 @@ static void DrawScenery(scr_scene* r, const double viewpoint_y, const double vie
 	// representing a fraction of the full 360-degree circle around the camera.
 	const double kSceneryAngleStep = 2.0 * SCR_PI / 256.0;
 
+	// Far beyond any screen, yet small enough that adding half the width stays in int32_t.
+	const double kMaxSceneryProjection = 1 << 24;
+
 	// Shift scenery vertically with the viewpoint altitude. viewpoint_y is in
 	// render-space world units (positive == below the horizon plane). The /2
 	// matches the original Amiga "reduce using PC_FACTOR" rescale.
@@ -583,9 +586,19 @@ static void DrawScenery(scr_scene* r, const double viewpoint_y, const double vie
 			// perspective projection — see DrawHorizon for rationale.
 			const double zd = rot_z / focal;
 			const double inv_z = 1.0 / (zd > 0.0 ? zd : 1.0);
+			const double sx = rot_x * inv_z;
+			const double sy = rot_y * inv_z;
 
-			screen_coords[i].x = (int32_t)(rot_x * inv_z) + screen_width / 2;
-			screen_coords[i].y = (int32_t)(rot_y * inv_z) + screen_height / 2;
+			// A vertex barely in front of the camera projects far off screen; beyond kMaxSceneryProjection it
+			// cannot be converted to int32_t, so the object is skipped like one behind the camera.
+			if (!(fabs(sx) <= kMaxSceneryProjection && fabs(sy) <= kMaxSceneryProjection))
+			{
+				visible = false;
+				break;
+			}
+
+			screen_coords[i].x = (int32_t)sx + screen_width / 2;
+			screen_coords[i].y = (int32_t)sy + screen_height / 2;
 		}
 
 		if (!visible)

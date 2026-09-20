@@ -38,7 +38,8 @@ names the repository, which holds the fixtures.
 - **Replay digests exclude the finish coast** and are C-library-specific
   ([design.md](docs/design.md#simulation-and-input)).
 - **Draw randomness from `scr_rand`** (seeded by `scr_srand`; MSVC's generator, in `scr_game.c`), never C's `rand`.
-- **Reset every static** through its module's reset in `scr_game_reset_all(seed)` (`race.replay_is_repeatable`).
+- **Reset every static** through its module's reset in `scr_game_reset_all(seed)`, and every race start through
+  `StartGame`'s `ResetRaceStatics` (`race.replay_is_repeatable`, `race.restart_replays_fresh_race`).
 - **Keep integer arithmetic integer:** its divisions truncate on purpose (`VCAR_WIDTH / 4` in `scr_view.c`). Use
   `fabs` on a double, never `abs`.
 - **The view reads state and acts through `scr_game.h`;** simulation files depend on neither scene nor view headers.

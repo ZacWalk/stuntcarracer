@@ -426,9 +426,14 @@ static void FrameMove(const scr_track* t)
 			opponent_z_angle = oppPose.z_angle;
 		}
 
-		player1_y = scr_limit_viewpoint_y(&g_trackState, &g_gameState, player1_y);
+		/* A paused race, or a paused car, holds its pose and its render state: they move only with the steps that move
+		   the car. */
+		if (!bPaused && !(g_gameMode == GAME_IN_PROGRESS && bPlayerPaused))
+		{
+			player1_y = scr_limit_viewpoint_y(&g_trackState, &g_gameState, player1_y);
 
-		UpdateRenderAngles();
+			UpdateRenderAngles();
+		}
 	}
 
 	if (g_gameMode == TRACK_MENU)
@@ -459,10 +464,42 @@ static double NowSeconds(void)
 	return (double)sys_monotonic_ns() / 1e9;
 }
 
+/* The statics every race starts from, as a fresh process has them: the physics', the opponent's and the Draw Bridge's
+   clock. The engine is stopped first, so that its looping sample is not left playing once its state is reset. */
+static void ResetRaceStatics(void)
+{
+	StopEngineSound();
+	scr_drive_reset();
+	scr_opponent_reset();
+	scr_draw_bridge_reset_clock();
+}
+
+/* The car's pose, render state and camera as a step would leave them, for a race that has not stepped yet. */
+static void PresentCar(void)
+{
+	const scr_pose pose = scr_car_pose(&g_gameState);
+	scr_set_player_pose(&pose);
+	player1_y = scr_limit_viewpoint_y(&g_trackState, &g_gameState, player1_y);
+	UpdateRenderAngles();
+	CalcGameViewpoint();
+}
+
+static void SelectTrack(void)
+{
+	ResetRaceStatics();
+	g_gameState.new_game = true;
+	scr_reset_player(&g_gameState);
+	g_gameMode = TRACK_PREVIEW;
+	bPlayerPaused = bOpponentPaused = bPaused = false;
+}
+
 /* A pause belongs to the race or preview it was taken in: carried over, the next screen would come up frozen with
-   nothing on it to say why. */
+   nothing on it to say why. A race starts as a fresh process's does, whatever the race before left: its car waits on
+   the crane, where a race started paused shows it, and its first step drops it. */
 static void StartGame(void)
 {
+	ResetRaceStatics();
+	scr_game_init(&g_gameState);
 	g_gameState.new_game = true;
 	g_gameMode = GAME_IN_PROGRESS;
 	scr_reset_lap_data(&g_gameState, OPPONENT);
@@ -473,14 +510,12 @@ static void StartGame(void)
 	g_gameState.boost_reserve = g_trackState.standard_boost;
 	g_gameState.boost_unit = 0;
 	bPlayerPaused = bOpponentPaused = bPaused = false;
-}
-
-static void SelectTrack(void)
-{
-	g_gameState.new_game = true;
-	scr_reset_player(&g_gameState);
-	g_gameMode = TRACK_PREVIEW;
-	bPlayerPaused = bOpponentPaused = bPaused = false;
+	if (g_trackState.track_id != NO_TRACK)
+	{
+		scr_place_on_chains(&g_trackState, &g_gameState, g_trackState.players_start_piece);
+		scr_players_road_position(&g_trackState, &g_gameState);
+		PresentCar();
+	}
 }
 
 /* What the original drew with each frame of the race, which is the game's step. A paused race draws nothing: its
@@ -968,7 +1003,7 @@ size_t scr_describe(txt_json_writer* json, const bool telemetry, char* out, cons
 	member_bool(json, "drop_start_done", game->drop_start_done);
 	member_bool(json, "off_left", game->off_left != 0);
 	member_bool(json, "off_right", game->off_right != 0);
-	member_bool(json, "wheel_off_road", game->wheel_off_road != 0);
+	member_bool(json, "wheel_off_road", game->any_wheel_off_road);
 	txt_json_writer_member_number(json, dd_string_cstr("heading_deg"), round(heading_deg * 10.0) / 10.0);
 
 	txt_json_writer_key(json, dd_string_cstr("upcoming_pieces"));
@@ -1013,7 +1048,7 @@ bool scr_start_race(const int32_t track_id, const bool wait_for_drop, const bool
 	bPaused = false;
 	if (wait_for_drop)
 	{
-		/* The first step runs INITIALISE_PLAYER and puts the car on the starting crane. */
+		/* The car is on the crane from the start; the first step lowers it. */
 		const scr_keys none = {0};
 		scr_app_step(&none);
 		for (int i = 0; i < 120 && (g_gameState.on_chains || !g_gameState.drop_start_done); ++i)
@@ -1071,6 +1106,21 @@ void scr_app_step(const scr_keys* keys)
 		g_gameMode = GAME_OVER;
 		StopEngineSound();
 	}
+}
+
+int32_t scr_advance_frames(const int32_t frames, const scr_keys* keys)
+{
+	int32_t run = 0;
+	while (run < frames)
+	{
+		scr_app_step(keys);
+		++run;
+		if (g_gameMode != GAME_IN_PROGRESS)
+		{
+			break;
+		}
+	}
+	return run;
 }
 
 double scr_steps_per_second(void)
@@ -1192,8 +1242,10 @@ static void InitialiseData(void)
 
 bool scr_app_init(const bool sound)
 {
-	/* The game's and the track's starting state. */
+	/* The game's and the track's starting state, and the statics every race starts from: the opponent's speed tables
+	   included, which nothing else sets before the first race. */
 	scr_game_init(&g_gameState);
+	ResetRaceStatics();
 	scr_track_reset(&g_trackState);
 	InitialiseData();
 

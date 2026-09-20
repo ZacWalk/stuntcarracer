@@ -310,7 +310,8 @@ typedef struct scr_game
 	double rear_actual_height;
 
 	int32_t off_left, off_right;
-	int32_t wheel_off_road;
+	int32_t wheel_off_road;  /* the wheel being sampled; CalculateRoadWheelHeight clears it */
+	bool any_wheel_off_road; /* any of the three wheels, at the last road-height sample */
 	double distance_off_road;
 	int32_t at_side_byte, which_side_byte;
 	int32_t smaller_limit_required;
@@ -534,6 +535,8 @@ bool scr_convert_track(scr_track* t, int32_t track);
 void scr_free_track(scr_track* t);
 void scr_move_draw_bridge(scr_track* t, const scr_game* p);
 void scr_reset_draw_bridge(scr_track* t, scr_game* p);
+/* The Draw Bridge's frame clock and offset back to a fresh race's values; the next step moves the bridge from them. */
+void scr_draw_bridge_reset_clock(void);
 /* The draw bridge's state and the track module's other statics, back to their starting values. */
 void scr_track_module_reset(void);
 
@@ -542,6 +545,10 @@ void scr_track_module_reset(void);
 /* A game's defaults: every member zero but these. */
 void scr_game_init(scr_game* game);
 void scr_reset_player(scr_game* player);
+/* The car's pose as scr_car_behaviour returns it: the drawing's x and z angles, negated from the physics'. */
+scr_pose scr_car_pose(const scr_game* game);
+/* Puts the car above piece with its chains holding it up, ready for the drop, and samples its road for the drop. */
+void scr_place_on_chains(scr_track* track, scr_game* game, int32_t piece);
 double scr_limit_viewpoint_y(scr_track* track, scr_game* player, double y);
 int32_t scr_display_speed(const scr_game* player);
 void scr_frames_wheels_engine(scr_sound* sound);
@@ -561,8 +568,13 @@ scr_pose scr_opponent_behaviour(scr_track* track, scr_game* game, bool opponent_
 void scr_car_to_car_collision(scr_game* player, scr_sound* sound);
 int32_t scr_if_winning(const scr_track* track, const scr_game* game, int32_t start_finish_piece);
 int32_t scr_opponents_distance(const scr_game* game);
+/* The opponent's shadow on the road at the last step, as the original drew it: its rear left, rear right, front left
+   and front right corners, x and z in render-space world units and y in road-height units. False when there is none
+   to draw (either end of the car over a black segment, or no race yet). */
+bool scr_opponent_shadow(scr_coord3 quad[4]);
 /* The Draw Bridge sets the opponent's speeds for the pieces around it as it moves. */
 void scr_opponent_set_speed_value(int32_t track, int32_t piece, uint8_t value);
+uint8_t scr_opponent_speed_value(int32_t track, int32_t piece);
 /* Restores the opponent's speed tables and the module's state. */
 void scr_opponent_reset(void);
 
@@ -582,6 +594,9 @@ void scr_app_shutdown(void);
 void scr_game_step(const scr_keys* keys);
 /* One playing step, including the transition to the results screen. */
 void scr_app_step(const scr_keys* keys);
+/* Runs up to frames playing steps with the same keys, stopping once the race is no longer in progress (its results
+   screen): the application's step and the agent's race_step both run them. Returns the steps run. */
+int32_t scr_advance_frames(int32_t frames, const scr_keys* keys);
 /* The fixed steps a second, which the Speed menu changes. */
 double scr_steps_per_second(void);
 /* A key pressed: a UI_KEY_ code or upper-case letter with UI_MOD_ flags. True when the game used it. */

@@ -56,6 +56,17 @@ def main():
             check(len(started.get("upcoming_pieces", [])) == 3 and "road_x" in started,
                   "race_start returns road_x and 3 upcoming_pieces")
 
+            before = session.call("race_state", check=True)["structuredContent"]
+            refused_frames = [session.call("race_step", {"frames": n}) for n in (0, 251, 2.5, 1e300, -1e300)]
+            check(all(r.get("isError") for r in refused_frames) and
+                  session.call("race_state", check=True)["structuredContent"] == before,
+                  "race_step refuses frames outside the whole numbers 1 to 250 without stepping")
+            refused_seeds = [session.call("race_start", {"track": "little ramp", "seed": n})
+                             for n in (-1, 4294967296, 1.5, 1e300)]
+            check(all(r.get("isError") for r in refused_seeds) and
+                  session.call("race_state", check=True)["structuredContent"] == before,
+                  "race_start refuses seeds outside the whole numbers 0 to 4294967295 without restarting")
+
             stepped = session.call("race_step", drive, check=True)["structuredContent"]
             check(stepped.get("speed", 0) > started.get("speed", 0) and stepped.get("paused") is True,
                   f"race_step accelerates car deterministically (speed {started.get('speed')} -> {stepped.get('speed')})")
@@ -69,6 +80,14 @@ def main():
             replay_start = session.call("race_start", options, check=True)["structuredContent"]
             replay_step = session.call("race_step", drive, check=True)["structuredContent"]
             check(started == replay_start and stepped == replay_step, "the seed replays complete race telemetry")
+
+            largest = session.call("race_start", {"track": "0", "seed": 4294967295}, check=True)["structuredContent"]
+            check(largest.get("screen") == "race", "race_start takes the largest seed")
+            crane = session.call("race_start", {"track": "little ramp", "wait_for_drop": False, "pause_after": True},
+                                 check=True)["structuredContent"]
+            check(crane.get("paused") is True and crane.get("on_chains") is True and
+                  crane.get("drop_start_done") is False and crane.get("touching_road") is False,
+                  "race_start without the drop leaves the car on its crane, paused")
 
             camera = session.call("run_command", {"command": "view_outside_camera"}, check=True)
             st = session.call("race_state", check=True)["structuredContent"]

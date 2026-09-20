@@ -78,12 +78,14 @@ JSON with a line of text that sums it up; until the game has started, each answe
   Ski Jump, Draw Bridge, High Jump or Roller Coaster. `"0"` where it is not given.
 - `seed`: from 0 to 4294967295. Given, it resets the whole game and seeds its random numbers, which choose the
   opponent, so the same seed and the same steps replay the same race.
-- `wait_for_drop` (true): steps past the crane's drop, so the race starts with the car on the road.
+- `wait_for_drop` (true): steps past the crane's drop, so the race starts with the car on the road. Without it the car
+  waits on the crane until the race runs, or, paused, until `race_step` drops it.
 - `pause_after` (true): leaves the race paused, ready for `race_step`.
 
 **`race_step`** drives the race on:
 
-- `frames` (5; from 1 to 250): the simulation's steps to run, each 1/25 s of the race. It stops early at game over.
+- `frames` (5; the whole numbers from 1 to 250; anything else is refused): the simulation's steps to run, each 1/25 s
+  of the race. It stops early at game over.
 - `left`, `right`, `accelerate`, `brake` and `boost`: the controls held through the steps; `boost` accelerates too.
 - `pause_after` (true): pauses a race in progress after the steps, to wait for the next call.
 
@@ -126,6 +128,8 @@ runs a session out of sight and checks:
 - `race_step` refused on the track menu, and `race_start` refusing a track name that is not whole;
 - Alt+T opening the Track menu;
 - a seeded race on Little Ramp started, stepped, read and replayed to the same telemetry;
+- `race_step` and `race_start` refusing a frame count or seed that is not a whole number in range, the race unchanged;
+- a race started without its drop, paused, with its car on the crane;
 - the race's description in a `snapshot`, `view_outside_camera` run and `game_exit` refused;
 - a whole race to game over, `race_step` refused there, and `game_restart_race` racing again;
 - the session ending with exit code 0, and a session without `write` refused `run_command`.
