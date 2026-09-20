@@ -1,0 +1,41 @@
+# The C++ game's digests of seeded races, which tests/race_tests.c replays through the C port and compares.
+#
+# <track> <seed> <steps> <script> <digest>
+#
+# track   the file name of a track in Tracks\, without .bin
+# seed    the random numbers' seed: srand(seed) after AppInit(false), in the C++
+# steps   how many scr_app_step (AppStep) calls the race runs, from scr_start_race(track, false, false)
+# script  the keys held at each step: idle, accel, boost, brake or weave, as race_tests.c's script_keys says
+# digest  FNV-1a 64 of the state after every step, as race_tests.c's fold_state takes it: 16 hex digits
+#
+# The digests come from the C++ game as it was before the port (its last C++ commit), built with MSVC - its rand() is
+# the generator the port reproduces - at /fp:precise, one race to a process: the C++ never put its statics back.
+
+LittleRamp 1 1500 accel 177e55779e81467f
+LittleRamp 1 1500 boost e3fc48d00945e08a
+LittleRamp 1 1500 weave fc0919d198aeecce
+SteppingStones 1 1500 accel cfc225a93a6ca7c5
+SteppingStones 1 1500 boost 31371944140b75c4
+SteppingStones 1 1500 weave d08e1bf10c2a0282
+HumpBack 1 1500 accel 7f09cddc6f920f4c
+HumpBack 1 1500 boost 76d4d2a1749e204f
+HumpBack 1 1500 weave 713358835098b4e0
+BigRamp 1 1500 accel 157f4211eb02ad90
+BigRamp 1 1500 boost 5e259113674c9b31
+BigRamp 1 1500 weave 4af7d41336982183
+SkiJump 1 1500 accel 5dd7e77ac5b2004c
+SkiJump 1 1500 boost cbcb8c091dddef17
+SkiJump 1 1500 weave 933aef08a643e716
+DrawBridge 1 1500 accel f227962a9b0bf683
+DrawBridge 1 1500 boost fec0ec568cb0f8bc
+DrawBridge 1 1500 weave 21185bdd1ddf05db
+HighJump 1 1500 accel 6ec3e018c4715087
+HighJump 1 1500 boost 1ef314c8d455ebd8
+HighJump 1 1500 weave 53e08a1de9bb0882
+RollerCoaster 1 1500 accel abc5624129cc63ea
+RollerCoaster 1 1500 boost fdc4c2146206785b
+RollerCoaster 1 1500 weave f7e6d213c777feb8
+LittleRamp 0 400 idle 4fc0908854ba498c
+LittleRamp 12345 1500 weave de2d75916a5776a6
+SkiJump 99 1200 brake 05c692ae1938bbd3
+RollerCoaster 2024 3000 weave d8b63f37e8a9b3a6

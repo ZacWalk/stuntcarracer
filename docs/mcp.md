@@ -1,17 +1,16 @@
 # Stunt Car Racer MCP server
 
-`stunt-car-racer-64 -mcp` serves Stunt Car Racer over the Model Context Protocol
-(MCP) on stdin and stdout so an agent can pick any of the eight elevated tracks,
-drive deterministically frame-by-frame without flying off the track between
-turns, read live car/road/corner telemetry and take 3D screenshots. The shared
-protocol, switches, generic window tools, `-tool:` mode and Python client belong
-to [libdesktop's docs/mcp.md](https://github.com/ZacWalk/libdesktop/blob/main/docs/mcp.md).
+`stunt-car-racer-64 -mcp` serves Stunt Car Racer over the Model Context Protocol (MCP) on standard input and output,
+so an agent can pick any of the eight tracks, drive deterministically a batch of steps at a time, paused between
+calls, read the car's telemetry against the road and the corners ahead, and take screenshots. The protocol, the
+switches, the generic tools, `-tool:` calls and the Python client are libdesktop's, in
+[its docs/mcp.md](../../libdesktop/docs/mcp.md).
 
 ## Configuration
 
-Register `stunt-car-racer-64.exe` (or `./exe/stunt-car-racer-64` on Linux/macOS)
-as a stdio MCP server. Add `write` for `race_start`, `race_step` and `ui_input`,
-and `capture` for screenshots.
+Register the Release build's executable as a stdio MCP server, by its absolute path: `exe\stunt-car-racer-64.exe` on
+Windows, `exe/stunt-car-racer-64` on Linux and `exe/stunt-car-racer-64.app/Contents/MacOS/stunt-car-racer-64` on
+macOS. Add `write` to drive the game and `capture` for screenshots.
 
 **VS Code (`.vscode/mcp.json`):**
 
@@ -41,40 +40,92 @@ and `capture` for screenshots.
 }
 ```
 
-By default the window runs out of sight and muted. Pass `-mcp-ui:visible` to
-watch the agent drive live on the desktop.
+The window opens out of sight, where the game is silent. Pass `-mcp-ui:visible` to watch and hear the agent drive on
+the desktop.
 
 ## Permission tiers
 
-| Tier | Allows in Stunt Car Racer |
-|------|---------------------------|
-| (none) | `status`, `help`, `ui_state`, `ui_controls`, `command_list`, `command_run` (Track/Scenery/Camera/Speed/Pause/Restart), `race_state`, `diagnostics`, `log_read` |
-| `write` | `race_start`, `race_step`, `ui_act`, `ui_input` |
+What each tier allows in Stunt Car Racer; libdesktop's generic tools keep
+[their tiers](../../libdesktop/docs/mcp.md#what-a-session-may-do).
+
+| Tier | Allows |
+| --- | --- |
+| (none) | `race_state` |
+| `write` | `race_start`, `race_step`, and every [command](#commands) but `game_exit` |
 | `capture` | `screenshot` |
-| Refused | `game_exit` (left to a user watching `-mcp-ui:visible`; close stdin to end the session) |
+| Refused | `game_exit`, which would end the session; the end of standard input ends it |
 
-## Application tools
+## The game's tools
 
-| Tool | Tier | Purpose |
-|------|------|---------|
-| `race_state` | `read` | Detailed driving telemetry: `screen`, `track`, `track_id`, `paused`, `lap`, `speed`, `boost`, `damage`, `opponent`, `opponent_distance`, `piece`/`piece_count`/`segment`, lateral `road_x`/`road_width`, `touching_road`, `on_chains`, `off_left`/`off_right`, `heading_deg` and `upcoming_pieces` |
-| `race_start` | `write` | Selects a track (`0`–`7` or name: Little Ramp, Stepping Stones, Hump Back, Big Ramp, Ski Jump, Draw Bridge, High Jump, Roller Coaster), starts the race, settles the crane drop (`wait_for_drop=true`) and pauses ready to drive (`pause_after=true`) |
-| `race_step` | `write` | Advances `frames` (1–250, default 5) fixed 25 Hz physics steps with `{left, right, accelerate, brake, boost}`, pauses cleanly afterward (`pause_after=true`), and returns updated telemetry |
+Each tool's input schema, from `tools/list`, is its reference. Each answers with the telemetry `race_state` reads, as
+JSON with a line of text that sums it up; until the game has started, each answers "The game is not ready."
 
-## Example workflows
+**`race_state`** reads the telemetry:
 
-**Drive a track turn-by-turn with deterministic physics:**
+- Always: `screen` (`track menu`, `preview`, `race` or `game over`), `track` once one is chosen, `track_id` and
+  `paused`.
+- In a race and at game over: `opponent`, `lap`, `speed`, `boost`, `damage`, `opponent_distance` and
+  `outside_camera`, and `result`, `won` or `lost`, once the race is finished.
+- The car against the road, in a race and at game over: `piece` of `piece_count`, `segment`, `road_x` across
+  `road_width`, `touching_road`, `on_chains`, `drop_start_done`, `off_left`, `off_right`, `wheel_off_road` and
+  `heading_deg`.
+- `upcoming_pieces`, in a race and at game over: the piece the car is on and the next two, each with its `index`,
+  `type` (`straight`, `diagonal`, `curve_right`, `curve_left` or `other`), `steering_amount` and `segments`.
 
-1. Call `race_start` (`track="Little Ramp"`).
-2. Loop calling `race_step` (`accelerate=true, frames=5`) while reading `road_x`, `upcoming_pieces` and `speed` (steer `left`/`right` when `road_x` drifts or curves approach, and `boost=true` on straight ramps).
-3. Call `command_run view_outside_camera` and `screenshot` to inspect the car on the track.
+**`race_start`** starts a race:
+
+- `track`: `"0"` to `"7"`, or a track's full name in any case: Little Ramp, Stepping Stones, Hump Back, Big Ramp,
+  Ski Jump, Draw Bridge, High Jump or Roller Coaster. `"0"` where it is not given.
+- `seed`: from 0 to 4294967295. Given, it resets the whole game and seeds its random numbers, which choose the
+  opponent, so the same seed and the same steps replay the same race.
+- `wait_for_drop` (true): steps past the crane's drop, so the race starts with the car on the road.
+- `pause_after` (true): leaves the race paused, ready for `race_step`.
+
+**`race_step`** drives the race on:
+
+- `frames` (5; from 1 to 250): the simulation's steps to run, each 1/25 s of the race. It stops early at game over.
+- `left`, `right`, `accelerate`, `brake` and `boost`: the controls held through the steps; `boost` accelerates too.
+- `pause_after` (true): pauses a race in progress after the steps, to wait for the next call.
+
+Without a race running, `race_step` answers "No race in progress. Use race_start first." Once the race is finished
+the telemetry holds `result`, and 150 steps later, six seconds of the race, `screen` is `game over`. From there
+`race_start`, or `game_restart_race` by `run_command`, races again.
+
+`help` gives the game's own overview of driving it, and a `snapshot` holds the race's description as a line of text.
+
+## Commands
+
+`run_command` takes a command by its name. Each is at `write` but `game_exit`, which is refused. By menu:
+
+- Game: `game_start_race`, `game_restart_race`, `game_back_to_menu`, `game_pause`, `game_resume`, `game_reverse_car`
+  and `game_exit`.
+- Track: `track_little_ramp`, `track_stepping_stones`, `track_hump_back`, `track_big_ramp`, `track_ski_jump`,
+  `track_draw_bridge`, `track_high_jump` and `track_roller_coaster`.
+- View: `view_outside_camera`, `view_show_stats` and `view_scenery_1` to `view_scenery_5`.
+- Speed: `speed_increase_speed` and `speed_decrease_speed`, the steps run a second.
+- Debug: `debug_pause_player` and `debug_pause_opponent`.
+
+## Example: drive a track a few steps at a time
+
+1. Call `race_start` with `track` `"Little Ramp"` and `seed` 7. The same seed and the same steps replay the race.
+2. Call `race_step` with `accelerate` and `frames` 5 again and again, reading `road_x`, `upcoming_pieces` and `speed`:
+   steer `left` or `right` as `road_x` drifts or a curve comes, and hold `boost` on a straight.
+3. Call `run_command` with `{"command": "view_outside_camera"}`, then `screenshot`, to see the car on the track.
 
 ## Testing
 
 ```powershell
-.\dd.ps1 test -L headless               # runs stuntcarracer_unit, stuntcarracer_selftest, stuntcarracer-agent and stuntcarracer-mcp
+.\dd.ps1 test-debug -R "stuntcarracer-(agent|mcp)"
 ```
 
-`stuntcarracer-agent` runs libdesktop's smoke test and `stuntcarracer-mcp`
-([tests/test_mcp_session.py](../tests/test_mcp_session.py)) exercises
-`race_start`, `race_step` and `race_state` headlessly.
+CTest adds both tests only where configure finds Python 3.9 or later. `stuntcarracer-agent` is libdesktop's smoke
+test of any application's session. `stuntcarracer-mcp` ([tests/test_mcp_session.py](../tests/test_mcp_session.py))
+runs a session out of sight and checks:
+
+- the server's name and instructions, and the game's three tools;
+- `race_step` refused on the track menu, and `race_start` refusing a track name that is not whole;
+- Alt+T opening the Track menu;
+- a seeded race on Little Ramp started, stepped, read and replayed to the same telemetry;
+- the race's description in a `snapshot`, `view_outside_camera` run and `game_exit` refused;
+- a whole race to game over, `race_step` refused there, and `game_restart_race` racing again;
+- the session ending with exit code 0, and a session without `write` refused `run_command`.

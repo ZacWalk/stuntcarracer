@@ -78,6 +78,14 @@
       }
     },
     {
+      "name": "asan",
+      "displayName": "Debug with AddressSanitizer (x64 Windows)",
+      "inherits": "debug",
+      "cacheVariables": {
+        "DD_SANITIZE": "ON"
+      }
+    },
+    {
       "name": "linux-debug",
       "displayName": "Debug (x64 Linux)",
       "inherits": "linux",
@@ -94,6 +102,14 @@
       }
     },
     {
+      "name": "linux-asan",
+      "displayName": "Debug with AddressSanitizer and UBSan (x64 Linux)",
+      "inherits": "linux-debug",
+      "cacheVariables": {
+        "DD_SANITIZE": "ON"
+      }
+    },
+    {
       "name": "macos-debug",
       "displayName": "Debug (macOS)",
       "inherits": "macos",
@@ -107,6 +123,14 @@
       "inherits": "macos",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "macos-asan",
+      "displayName": "Debug with AddressSanitizer (macOS)",
+      "inherits": "macos-debug",
+      "cacheVariables": {
+        "DD_SANITIZE": "ON"
       }
     }
   ],
@@ -128,6 +152,10 @@
       ]
     },
     {
+      "name": "asan",
+      "configurePreset": "asan"
+    },
+    {
       "name": "linux-debug",
       "configurePreset": "linux-debug",
       "nativeToolOptions": [
@@ -144,6 +172,10 @@
       ]
     },
     {
+      "name": "linux-asan",
+      "configurePreset": "linux-asan"
+    },
+    {
       "name": "macos-debug",
       "configurePreset": "macos-debug",
       "nativeToolOptions": [
@@ -158,6 +190,10 @@
         "-k",
         "0"
       ]
+    },
+    {
+      "name": "macos-asan",
+      "configurePreset": "macos-asan"
     }
   ],
   "testPresets": [
@@ -184,6 +220,11 @@
       }
     },
     {
+      "name": "asan",
+      "inherits": "debug",
+      "configurePreset": "asan"
+    },
+    {
       "name": "linux-debug",
       "configurePreset": "linux-debug",
       "output": {
@@ -206,6 +247,11 @@
       }
     },
     {
+      "name": "linux-asan",
+      "inherits": "linux-debug",
+      "configurePreset": "linux-asan"
+    },
+    {
       "name": "macos-debug",
       "configurePreset": "macos-debug",
       "output": {
@@ -226,6 +272,11 @@
       "execution": {
         "noTestsAction": "error"
       }
+    },
+    {
+      "name": "macos-asan",
+      "inherits": "macos-debug",
+      "configurePreset": "macos-asan"
     }
   ]
 }

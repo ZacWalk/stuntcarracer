@@ -1,0 +1,42 @@
+# The C++ game's digests of seeded races on glibc (Linux GCC with -ffp-contract=off), which tests/race_tests.c
+# replays through the C port and compares.
+#
+# <track> <seed> <steps> <script> <digest>
+#
+# track   the file name of a track in Tracks/, without .bin
+# seed    the random numbers' seed
+# steps   how many scr_app_step (AppStep) calls the race runs, from scr_start_race(track, false, false)
+# script  the keys held at each step: idle, accel, boost, brake or weave, as race_tests.c's script_keys says
+# digest  FNV-1a 64 of the state after every step, as race_tests.c's fold_state takes it: 16 hex digits
+#
+# The digests come from the C++ game as it was before the port (its last C++ commit), built with GCC 13 and
+# -ffp-contract=off against glibc libm (matching the C port's scr_rand LCG, one race to a process).
+
+LittleRamp 1 1500 accel 2599c1641dcd0f4d
+LittleRamp 1 1500 boost ec5a494edf8ac6aa
+LittleRamp 1 1500 weave 8ea62017456dc765
+SteppingStones 1 1500 accel 6932da3980d27d21
+SteppingStones 1 1500 boost 00b966d3865d3fe1
+SteppingStones 1 1500 weave 7f0484803bc7c3d8
+HumpBack 1 1500 accel 88f09190ad33a0f6
+HumpBack 1 1500 boost 95b912255fc23b34
+HumpBack 1 1500 weave 2b772b2bfd252b6f
+BigRamp 1 1500 accel a66dabdf203ef838
+BigRamp 1 1500 boost dd74594fb5df9a01
+BigRamp 1 1500 weave 67bd7b210216974a
+SkiJump 1 1500 accel f1c64e90049e8fc0
+SkiJump 1 1500 boost c4e46ac49f595628
+SkiJump 1 1500 weave 79041b27124ef82e
+DrawBridge 1 1500 accel e8c02f8c36667ec6
+DrawBridge 1 1500 boost 270093de029b54ea
+DrawBridge 1 1500 weave 990aca404ec53981
+HighJump 1 1500 accel 7e65ef3ba017f2a4
+HighJump 1 1500 boost 5ccd738fe2786986
+HighJump 1 1500 weave a384d9ec88e822ff
+RollerCoaster 1 1500 accel 78472fa12c23e4f6
+RollerCoaster 1 1500 boost 6457f1820c199a2e
+RollerCoaster 1 1500 weave 2d94a4990f965a24
+LittleRamp 0 400 idle 3f3d6c68b2b9e672
+LittleRamp 12345 1500 weave ca217997610ece88
+SkiJump 99 1200 brake e5d1c9870945e113
+RollerCoaster 2024 3000 weave 60bcabe6fd98b02f
