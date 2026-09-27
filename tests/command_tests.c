@@ -457,12 +457,36 @@ static void paused_start_places_car(dd_test* t)
 	scr_test_end();
 }
 
+/* A race started paused shows none of the last race's opponent, which has no pose until the first step. */
+static void paused_start_forgets_last_opponent(dd_test* t)
+{
+	if (!scr_test_begin(t, 1))
+	{
+		return;
+	}
+	if (DD_EXPECT(t, scr_start_race(LITTLE_RAMP, true, false)))
+	{
+		const scr_keys none = {0};
+		scr_app_step(&none);
+		const scr_pose raced = scr_opponent_pose();
+		DD_EXPECT(t, raced.x != 0.0 || raced.z != 0.0);
+		scr_game_back_to_menu();
+		DD_EXPECT(t, scr_start_race(LITTLE_RAMP, false, true));
+		const scr_pose fresh = scr_opponent_pose();
+		DD_EXPECT(t, fresh.x == 0.0 && fresh.y == 0.0 && fresh.z == 0.0);
+		DD_EXPECT(t, fresh.x_angle == 0.0 && fresh.y_angle == 0.0 && fresh.z_angle == 0.0);
+		scr_game_back_to_menu();
+	}
+	scr_test_end();
+}
+
 static const dd_test_case kCommandCases[] = {
 	{"menu_shortcuts", menu_shortcuts},
 	{"pause_ends_with_race", pause_ends_with_race},
 	{"pause_freezes_race_effects", pause_freezes_race_effects},
 	{"paused_view_is_frozen", paused_view_is_frozen},
 	{"paused_start_places_car", paused_start_places_car},
+	{"paused_start_forgets_last_opponent", paused_start_forgets_last_opponent},
 	{"keys_need_a_track_to_preview", keys_need_a_track_to_preview},
 	{"finish_stops_race_and_keeps_result", finish_stops_race_and_keeps_result},
 	{"window_presentation", window_presentation},

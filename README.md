@@ -29,9 +29,9 @@ screen. Press <kbd>Z</kbd> for another race or <kbd>Esc</kbd> for the track menu
 
 ## Build and run
 
-**A sibling C17 `libdesktop` checkout is required.** The
-[pinned revision](cmake/dd-dependencies.json) is libdesktop's C++ API, so a
-standalone checkout stops at configure.
+A clone on its own downloads the
+[pinned libdesktop](cmake/dd-dependencies.json); a checkout beside it at
+`../libdesktop` is built instead where there is one.
 
 | Platform | Prerequisites | Build and launch |
 | --- | --- | --- |

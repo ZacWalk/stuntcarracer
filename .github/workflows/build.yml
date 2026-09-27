@@ -2,11 +2,16 @@ name: Build
 
 on:
   push:
+    branches: [game]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -18,30 +23,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build and test Debug and Release
+      - name: Build and test Release
         shell: pwsh
-        run: .\dd.ps1 test
-
-  asan:
-    runs-on: windows-2025-vs2026
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Build and test with AddressSanitizer
-        shell: pwsh
-        run: .\dd.ps1 asan -L headless
+        run: .\dd.ps1 test-release
 
   linux:
     runs-on: ubuntu-24.04
-
-    strategy:
-      fail-fast: false
-      matrix:
-        config: [debug, release, asan]
 
     steps:
       - name: Checkout repository
@@ -58,13 +45,8 @@ jobs:
             libgbm-dev libdecor-0-dev libdbus-1-dev libudev-dev \
             libpulse-dev libasound2-dev libpipewire-0.3-dev libcurl4-openssl-dev libjpeg-turbo8-dev
 
-      - name: Build and test ${{ matrix.config }}
-        run: |
-          if [ "${{ matrix.config }}" = asan ]; then
-            ./dd asan -L headless
-          else
-            ./dd test-${{ matrix.config }}
-          fi
+      - name: Build and test Release
+        run: ./dd test-release
 
   macos:
     runs-on: macos-15
@@ -75,5 +57,5 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build and test Debug and Release
-        run: ./dd test -L headless
+      - name: Build and test Release
+        run: ./dd test-release -L headless

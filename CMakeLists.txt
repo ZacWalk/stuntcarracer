@@ -52,7 +52,7 @@ include(FetchContent)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/dependencies.cmake")
 dd_load_dependencies("${CMAKE_CURRENT_SOURCE_DIR}/cmake/dd-dependencies.json")
 if(NOT TARGET libdesktop::draw)
-    message(FATAL_ERROR "Stunt Car Racer needs libdesktop's C17 views and draw API. The selected libdesktop is the old C++ API; use a sibling C17 libdesktop checkout until a published C17 revision is pinned.")
+    message(FATAL_ERROR "Stunt Car Racer needs libdesktop's C17 views and draw API. The selected revision has the older C++ API: update the sibling checkout or the pin.")
 endif()
 
 # Track data, samples and road textures are compiled in and looked up by file name through sys's resources

@@ -472,6 +472,9 @@ static void ResetRaceStatics(void)
 	scr_drive_reset();
 	scr_opponent_reset();
 	scr_draw_bridge_reset_clock();
+	/* A race started paused is drawn before its first step gives the opponent a pose. */
+	opponent_x = opponent_y = opponent_z = 0.0;
+	opponent_x_angle = opponent_y_angle = opponent_z_angle = 0.0;
 }
 
 /* The car's pose, render state and camera as a step would leave them, for a race that has not stepped yet. */

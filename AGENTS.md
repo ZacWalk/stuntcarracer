@@ -59,8 +59,8 @@ names the repository, which holds the fixtures.
   description is `scr_describe`. Keep [docs/mcp.md](docs/mcp.md) in step ([apps](../dd/docs/apps.md#agent-mode)).
 - **A window out of sight is silent** (`scr_app_init(!offscreen)`); without sound the title ends "(no sound)".
 - **Render on the CPU by default** (`PF_RENDER_SOFTWARE_DEFAULT` in `main`; [apps](../dd/docs/apps.md#rendering)).
-- **Build against the sibling `../libdesktop`:** the pin in `cmake/dd-dependencies.json` is libdesktop's C++ API, and
-  configure stops at the `FATAL_ERROR` in `CMakeLists.txt` when libdesktop has no `libdesktop::draw`.
+- **The sibling `../libdesktop` is built where there is one**; CI and a clone alone build the pin in
+  `cmake/dd-dependencies.json`. Configure stops when either has no `libdesktop::draw`.
 - Follow dd's shared [C, memory and test rules](../dd/README.md#the-documents).
 
 ## Boundaries
@@ -77,7 +77,7 @@ names the repository, which holds the fixtures.
 
 1. Build: `.\dd.ps1 build`. Warnings are errors (`dd_c_target`).
 2. Test what the change touches: `.\dd.ps1 test-debug -R stuntcarracer-<suite>`; then `.\dd.ps1 test`.
-3. Format: `.\dd.ps1 fmt`.
+3. Sanitizers, which CI does not run: `.\dd.ps1 asan`, and `./dd asan` on Linux or in WSL. Then `.\dd.ps1 fmt`.
 4. Check that agent mode ran: CTest adds `stuntcarracer-agent` and `stuntcarracer-mcp` only where configure finds
    Python 3.9 or later. A change to the simulation passes `race.golden_races` with the digests as they are.
 5. Report the commands you ran, what failed, and the platforms you did not check; macOS checks no digest.
