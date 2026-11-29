@@ -821,7 +821,7 @@ void SceneRenderer::Draw(render::draw_context& dc, const core::pointi origin)
 		{
 			m_outline.assign(m_points.begin() + command.first, m_points.begin() + command.first + command.count);
 			for (auto& p : m_outline) p = p.offset(origin.x, origin.y);
-			dc.draw_polygon(m_outline, {.fill = colour, .smooth = false});
+			dc.draw_polygon(m_outline, {.fill = colour, .border = {}, .smooth = false});
 		}
 		else
 		{
@@ -1001,14 +1001,15 @@ void SceneRenderer::DrawText(const int x, const int y, const std::wstring_view t
 	}
 }
 
-void SceneRenderer::DrawGameText(const int x, const int y, const std::wstring_view text, const uint32_t color)
+void SceneRenderer::DrawGameText(const int x, const int y, const std::wstring_view text, const uint32_t color,
+                                 const int scale)
 {
-	DrawText(x, y, text, color, 1);
+	DrawText(x, y, text, color, scale);
 }
 
-void SceneRenderer::DrawTextLargeCentered(const int y, const std::wstring_view text, const uint32_t color)
+void SceneRenderer::DrawTextLargeCentered(const int y, const std::wstring_view text, const uint32_t color,
+                                          const int scale)
 {
-	constexpr int scale = 2;
 	const int textWidth = static_cast<int>(text.size()) * 8 * scale;
 	DrawText((m_width - textWidth) / 2, y, text, color, scale);
 }

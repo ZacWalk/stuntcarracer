@@ -2,86 +2,87 @@
 
 [![Build](https://github.com/ZacWalk/stuntcarracer/actions/workflows/build.yml/badge.svg)](https://github.com/ZacWalk/stuntcarracer/actions/workflows/build.yml)
 
-A Windows C++ port of Geoff Crammond's 1989 elevated-track racing game, based on
+A C++ port, for Windows and Linux, of Geoff Crammond's 1989 elevated-track
+racing game, based on
 [stuntcarremake](http://sourceforge.net/projects/stuntcarremake/). Two cars race
 head-to-head over ramps and broken bridges; the track is the obstacle.
 
-![Stunt Car Racer running on Windows](stuntcarracer.png)
+![Stunt Car Racer from the outside camera: the opponent pulls alongside the player's car as a race starts](stuntcarracer.png)
 
 ## How it works
 
-The game keeps its own 3D pipeline but draws the result with
-[libdesktop](https://github.com/ZacWalk/libdesktop)'s 2D polygons.
+The game keeps its own 3D pipeline but draws with
+[libdesktop](https://github.com/ZacWalk/libdesktop)'s 2D polygons:
 [src/render.scene.cpp](src/render.scene.cpp) lights, clips and projects each
-face, then paints the frame's faces from far to near — the painter's algorithm —
-over the backdrop and under the HUD. Stretches of track, cars and their parts
-each have ordering rules that keep the original's look; the renderer's comments
-explain them.
-
-The game runs in a libdesktop `ui::shell`, which steps it at the Amiga's 25
-steps a second and redraws it after each step, with Direct3D where it works.
-Audio uses `platform::sound_buffer`; without a usable audio device the game runs
-silent and its title says "(no sound)".
-
-All game data — tracks, sounds and textures — is compiled into the executable.
+face and paints the faces far to near - the painter's algorithm - between the
+backdrop and the HUD. A libdesktop `ui::shell` runs it at the Amiga's 25 steps a
+second, on Direct3D where it works on Windows and the software renderer on
+Linux. Without an audio device, or in an agent's session, it runs silent and its
+title says "(no sound)". Tracks, sounds and textures are compiled in.
 
 ## Playing
 
-Arrow keys drive, <kbd>Ctrl</kbd>+<kbd>Up</kbd> is boost, <kbd>Space</kbd>
-toggles the camera. In the track menu, <kbd>1</kbd>–<kbd>8</kbd> pick one of the
-eight tracks; <kbd>S</kbd> previews it and starts the race on a second press.
-<kbd>Esc</kbd> returns to the track menu, <kbd>P</kbd>/<kbd>O</kbd> pause and
-resume, <kbd>R</kbd> turns the car round and <kbd>Z</kbd> restarts the race.
-<kbd>F5</kbd> shows statistics and <kbd>F9</kbd>/<kbd>F10</kbd> change game
-speed.
+The arrow keys drive, <kbd>Ctrl</kbd>+<kbd>Up</kbd> boosts and <kbd>Space</kbd>
+switches the camera. In the track menu <kbd>1</kbd>–<kbd>8</kbd> or
+<kbd>Left</kbd>/<kbd>Right</kbd> pick a track and <kbd>Up</kbd>/<kbd>Down</kbd>
+the scenery; <kbd>S</kbd> previews the track and starts the race on a second
+press, as the screen's bottom line says. <kbd>Esc</kbd> returns to the track
+menu, <kbd>P</kbd> pauses and <kbd>O</kbd> resumes, <kbd>R</kbd> turns the car
+round and <kbd>Z</kbd> restarts the race. <kbd>F5</kbd> shows the version and
+frame rate, and <kbd>F9</kbd>/<kbd>F10</kbd> change the game's speed. The menus
+hold all of these.
 
-## Known differences
-
-- **No game-over state.** The original ended the game six seconds after the
-  finish: the cars stopped, the engine fell silent and it showed *GAME OVER:
-  Press 'M' for track menu*. This port never enters that state, so the *RACE
-  WON* or *RACE LOST* banner keeps flashing and the race carries on until
-  <kbd>Esc</kbd> returns to the track menu or <kbd>Z</kbd> restarts it.
-  `GAME_OVER` is declared and handled in `src/game.cpp`, but nothing sets it.
+There is **no game-over state**. The original stopped the cars six seconds after
+the finish and showed *GAME OVER*; this port never enters that state, so the
+*RACE WON* or *RACE LOST* banner flashes while the race carries on until
+<kbd>Esc</kbd> or <kbd>Z</kbd>. `GAME_OVER` is declared and handled in
+`src/game.cpp`, but nothing sets it.
 
 ## Building
 
-Requires Windows x64 and Visual Studio with the Desktop C++ workload. The
-vendored [dd](https://github.com/ZacWalk/dd) runtime locates Visual Studio and
-uses the CMake and Ninja that ship with it.
+Windows x64 needs Visual Studio with the Desktop C++ workload, which the
+vendored [dd](https://github.com/ZacWalk/dd) finds, with its CMake and Ninja.
+libdesktop is built from a sibling `../libdesktop` checkout where there is one,
+otherwise fetched at the revision pinned in `cmake/dd-dependencies.json`.
 
 ```powershell
-.\dd.ps1 build                       # both configurations
-.\dd.ps1 test --label stuntcarracer  # the headless self-tests
-.\dd.ps1 test --label headless      # common no-visible-UI gate, both configurations
+.\dd.ps1 build                  # both configurations
+.\dd.ps1 test --label headless  # the gate, in both; --label stuntcarracer runs the same tests
 ```
 
-Output is `exe\stunt-car-racer-64.exe` (`stunt-car-racer-64d.exe` for Debug).
-libdesktop is fetched at its pinned revision, or taken from a sibling
-`../libdesktop` checkout when present.
+The game is `exe\stunt-car-racer-64.exe` (`stunt-car-racer-64d.exe` for Debug);
+an unfiltered `.\dd.ps1 test` also opens its window briefly. dd builds no GUI
+target on Linux, which needs GCC 13, CMake, Ninja and the development packages
+of libdesktop's Linux backend
+([.github/workflows/build.yml](.github/workflows/build.yml) installs them):
 
-The self-tests are the game's own `-test` mode: physics on every track, menus,
-pausing, window presentation and the scene's drawing order, checked without
-opening a window. An unfiltered `.\dd.ps1 test` also opens the game's window
-briefly.
+```bash
+cmake --preset linux-release && cmake --build --preset linux-release
+ctest --preset linux-release     # the gate; linux-debug for Debug
+./exe/stunt-car-racer-64         # play; stunt-car-racer-64d is the Debug build
+```
 
-Both labels print the self-test's actual check/failure counts; the build-only
-smoke is identified separately. After building, rerun with
-`ctest --preset debug -L headless -V --no-tests=error` (or `release`).
-For a direct GUI-executable test, pipe both streams so PowerShell waits:
+The gate is the game's own `-test` mode - physics on every track, the menus,
+pausing, window presentation and the scene's drawing order, with no window - and
+`stuntcarracer-agent`, libdesktop's smoke test of the game's agent session
+(Python 3.9+). `ctest --preset debug -L headless -V --no-tests=error` reruns it
+without building (`release`, `linux-debug`, `linux-release`); run directly, pipe
+both streams so that PowerShell waits:
 `& .\exe\stunt-car-racer-64.exe -test 2>&1 | Out-Host; $LASTEXITCODE`.
 
-### Icon
+`stunt-car-racer-64 -mcp` serves the game to an agent
+([libdesktop's agent mode](https://github.com/ZacWalk/libdesktop/blob/main/docs/agent.md)):
+out of sight and silent unless `-mcp-ui:visible` asks for the window, played
+through the menus' commands and the keys, with `ui_state` describing the race.
 
-`python tools\generate_icon.py` regenerates `src\res\stuntcarracer.ico`
-from the car and elevated-track vectors, in nine desktop sizes. Add `--check`
-to verify without writing, or `--output tmp\icon-128.png --size 128` for another
-size. Python 3.9+'s standard library and the vendored `tools\iconlib.py` are
-sufficient; no screenshot, sibling checkout or graphics package is required.
+`python tools\generate_icon.py` regenerates the icon from the car and
+elevated-track vectors - `src\res\stuntcarracer.ico` in nine sizes, and
+`src\res\app-icon.bmp`, the window's icon under X11 (Wayland takes one from a
+desktop launcher, which the game does not install) - with Python 3.9+ and the
+vendored `tools\iconlib.py`. `--check` verifies them, and
+`--output tmp\icon-128.png --size 128` writes another size.
 
-## Documentation
-
-[AGENTS.md](AGENTS.md) — conventions for contributors and coding agents.
+[AGENTS.md](AGENTS.md) has the conventions for contributors and coding agents.
 
 ## Licence
 

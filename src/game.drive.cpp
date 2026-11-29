@@ -1507,7 +1507,7 @@ static void CalculateTotalAcceleration(GameState& player)
 	// this possibly prevents the car from accelerating
 	// if it is not touching the road sufficiently (not enough grip)
 	double twice_y = GetTwiceCollisionYAcceleration(player); // should always be +'ve
-	if (abs(player.engine_z_acceleration) >= twice_y)
+	if (std::abs(player.engine_z_acceleration) >= twice_y)
 	{
 		if (player.engine_z_acceleration < 0) twice_y = -twice_y; // correct sign
 
@@ -1533,7 +1533,7 @@ static void CalculateXAcceleration(GameState& player)
 	const double speed_diff = acceleration - player.player_x_speed; // speed increase minus current speed
 
 	double twice_y = GetTwiceCollisionYAcceleration(player); // should always be +'ve
-	if (abs(speed_diff) >= twice_y)
+	if (std::abs(speed_diff) >= twice_y)
 	{
 		if (player.player_x_speed < 0) twice_y = -twice_y; // correct sign
 
@@ -1631,7 +1631,7 @@ static void CalculateSteering(const TrackState& track, GameState& player)
 	}
 
 	difference_angle = y_angle_difference;
-	pos_difference_angle = abs(y_angle_difference);
+	pos_difference_angle = std::abs(y_angle_difference);
 
 	// Save a scaled positive difference angle ranging from 0 to $7fff
 	if (pos_difference_angle < 0x800) scaled_pos_difference_angle = static_cast<int32_t>(pos_difference_angle * 16);
@@ -1941,9 +1941,9 @@ static void ReduceWorldAcceleration(GameState& game)
 	if (!special_case)
 	{
 		// Normal case: reduce accelerations depending on car speed
-		amount = abs(game.player_x_speed);
-		amount = std::max(amount, abs(game.player_y_speed));
-		amount = std::max(amount, abs(game.player_z_speed));
+		amount = std::abs(game.player_x_speed);
+		amount = std::max(amount, std::abs(game.player_y_speed));
+		amount = std::max(amount, std::abs(game.player_z_speed));
 
 		factor = 5; // minimum reduction factor (most drag)
 

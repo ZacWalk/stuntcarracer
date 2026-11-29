@@ -28,6 +28,7 @@
 #include "game.h"
 #include "render.scene.h"
 
+#include "libdesktop/core/json_writer.h"
 #include "libdesktop/ui/shell.h"
 #include "libdesktop/ui/test_support.h"
 
@@ -194,7 +195,6 @@ namespace
 		int chainsDoneFrame = -1;
 		int restingFrame = -1;
 		double settled_y = 0.0;
-		int32_t settled_road_height = 0;
 
 		for (int i = 2; i <= kMaxFrames; ++i)
 		{
@@ -226,7 +226,6 @@ namespace
 		}
 
 		settled_y = car.y;
-		settled_road_height = static_cast<int32_t>(g_gameState.front_left_road_height);
 
 		log.log("  Final: player_y=%.1f, chain_remaining=%.1f, on_chains=%d, "
 		        "touching_road=%d, fl_road_height=%.1f, fl_actual_height=%.1f\n",
@@ -493,19 +492,6 @@ namespace
 	// Every shortcut the menu advertises has to reach the game. The move onto
 	// the shared platform dropped the old accelerator table, the labels kept
 	// promising the keys, and nothing noticed.
-	int MenuCommandId(const ui::command_ptr& item)
-	{
-		if (!item || !item->opaque.has_value()) return -1;
-		try
-		{
-			return std::any_cast<int>(item->opaque);
-		}
-		catch (const std::bad_any_cast&)
-		{
-			return -1;
-		}
-	}
-
 	void CollectMenuItems(const std::vector<ui::command_ptr>& level, std::vector<ui::command_ptr>& items)
 	{
 		for (const auto& item : level)
@@ -516,18 +502,12 @@ namespace
 		}
 	}
 
-	ui::command_ptr FindMenuItem(const std::vector<ui::command_ptr>& level, const int id)
+	// The command with id, found as the shell's command set finds one: in the menus as they stand.
+	ui::command_ptr FindMenuItem(const std::vector<ui::command_ptr>& menus, const std::string_view id)
 	{
-		for (const auto& item : level)
-		{
-			if (!item) continue;
-			if (MenuCommandId(item) == id) return item;
-			if (item->menu)
-			{
-				if (const auto found = FindMenuItem(item->menu(), id)) return found;
-			}
-		}
-		return nullptr;
+		ui::command_set commands;
+		commands.add_menus(menus);
+		return commands.find(id);
 	}
 
 	// Every shortcut advertised by the drawn menu bar reaches the game. The ui
@@ -541,7 +521,7 @@ namespace
 
 		struct Expected
 		{
-			int id;
+			std::string_view id;
 			char32_t key;
 			const char* what;
 		};
@@ -560,9 +540,10 @@ namespace
 		for (const auto& expected : bindings)
 		{
 			const auto found = std::ranges::find_if(items, [&](const ui::command_ptr& item)
-			{ return MenuCommandId(item) == expected.id; });
-			log.check(found != items.end() && (*found)->kba.size() == 1 && (*found)->kba.front().key == expected.key &&
-			              (*found)->kba.front().key_state == 0,
+			{ return item->id == expected.id; });
+			log.check(found != items.end() && (*found)->accelerators.size() == 1 &&
+			              (*found)->accelerators.front().key == expected.key &&
+			              (*found)->accelerators.front().key_state == 0,
 			          expected.what);
 		}
 
@@ -570,18 +551,34 @@ namespace
 		for (const auto& item : items)
 		{
 			if (item->text.find('\t') != std::string::npos ||
-			    (!item->kba.empty() && item->keyboard_accelerator_text.empty()))
+			    (!item->accelerators.empty() && ui::accelerator_text(*item).empty()))
 			{
 				labels_ok = false;
 			}
 		}
 		log.check(labels_ok, "menu labels keep accelerators in ui command metadata");
 
-		const auto f10_dispatched = ui::dispatch_accelerator(BuildGameMenu(), platform::keys::F10, {});
+		// A separator is a null row, which the drawn menu draws as a line; a row with no text shows as a gap.
+		const auto named = [](const ui::command_ptr& item)
+		{
+			return !item->text.empty();
+		};
+		log.check(std::ranges::all_of(items, named), "every menu row has a name, so the separators are drawn as lines");
+
+		const auto restarts = [](const ui::command_ptr& row)
+		{
+			return row && row->id == IDM_RESTART_RACE;
+		};
+		log.check(std::ranges::any_of(BuildGameMenu().front()->menu(), restarts), "Restart Race is in the Game menu");
+
+		// As the shell offers a key: to a command set over its menus, before the game.
+		ui::command_set commands;
+		commands.add_menus(BuildGameMenu());
+		const auto f10_dispatched = commands.key(platform::keys::F10, {});
 		log.check(f10_dispatched, "F10 dispatches through the drawn menu accelerator path");
 
 		const auto start = FindMenuItem(BuildGameMenu(), IDM_START_RACE);
-		log.check(start && start->kba.empty() && start->keyboard_accelerator_text == "S",
+		log.check(start && start->accelerators.empty() && ui::accelerator_text(*start) == "S",
 		          "Start Race keeps the key read directly by AppHandleKeyDown");
 
 		// Restart Race used to re-drop the cars and nothing else, so a finished
@@ -619,33 +616,27 @@ namespace
 			return;
 		}
 
-		// The platform runs an item only while it is enabled, and so do the tests.
-		const auto run = [](const ui::command_ptr& item)
-		{
-			if (!item || !item->enable || !item->invoke) return false;
-			item->invoke();
-			return true;
-		};
-
+		// Each item runs as the platform runs it, only while it is enabled.
 		g_gameMode = GAME_IN_PROGRESS;
 		const auto pause = FindMenuItem(BuildGameMenu(), IDM_PAUSE);
-		log.check(run(pause) && GameIsPaused(), "P pauses a race");
-		log.check(run(FindMenuItem(BuildGameMenu(), IDM_BACK_TO_MENU)) && g_gameMode == TRACK_MENU && !GameIsPaused(),
+		log.check(ui::run_command(pause) && GameIsPaused(), "P pauses a race");
+		log.check(ui::run_command(FindMenuItem(BuildGameMenu(), IDM_BACK_TO_MENU)) && g_gameMode == TRACK_MENU &&
+		              !GameIsPaused(),
 		          "Esc from a paused race leaves the track menu running");
 
-		log.check(run(FindMenuItem(BuildGameMenu(), IDM_START_RACE)) && g_gameMode == TRACK_PREVIEW,
+		log.check(ui::run_command(FindMenuItem(BuildGameMenu(), IDM_START_RACE)) && g_gameMode == TRACK_PREVIEW,
 		          "Start Race opens the preview");
-		log.check(run(FindMenuItem(BuildGameMenu(), IDM_PAUSE)) && GameIsPaused() &&
-		              run(FindMenuItem(BuildGameMenu(), IDM_START_RACE)) && g_gameMode == GAME_IN_PROGRESS &&
-		              !GameIsPaused(),
+		log.check(ui::run_command(FindMenuItem(BuildGameMenu(), IDM_PAUSE)) && GameIsPaused() &&
+		              ui::run_command(FindMenuItem(BuildGameMenu(), IDM_START_RACE)) &&
+		              g_gameMode == GAME_IN_PROGRESS && !GameIsPaused(),
 		          "a race started from a paused preview runs");
 
-		log.check(run(FindMenuItem(BuildGameMenu(), IDM_PAUSE)) && GameIsPaused() &&
-		              run(FindMenuItem(BuildGameMenu(), IDM_RESTART_RACE)) && g_gameMode == GAME_IN_PROGRESS &&
-		              !GameIsPaused(),
+		log.check(ui::run_command(FindMenuItem(BuildGameMenu(), IDM_PAUSE)) && GameIsPaused() &&
+		              ui::run_command(FindMenuItem(BuildGameMenu(), IDM_RESTART_RACE)) &&
+		              g_gameMode == GAME_IN_PROGRESS && !GameIsPaused(),
 		          "a race restarted while paused runs");
 
-		run(FindMenuItem(BuildGameMenu(), IDM_BACK_TO_MENU));
+		ui::run_command(FindMenuItem(BuildGameMenu(), IDM_BACK_TO_MENU));
 	}
 
 	void TestWindowPresentation(Logger& log)
@@ -668,6 +659,28 @@ namespace
 		g_soundState.engineSoundPlaying = true;
 		AppIdleMinimized();
 		log.check(!g_soundState.engineSoundPlaying, "a minimised race stops its engine");
+	}
+
+	// An agent's ui_state reads the race from AppDescribe: the screen, the track and the HUD's numbers.
+	void TestAgentView(Logger& log)
+	{
+		log.log("\n--- TestAgentView ---\n");
+
+		if (g_trackState.TrackID == NO_TRACK && !ConvertAmigaTrack(g_trackState, LITTLE_RAMP))
+		{
+			log.check(false, "the agent's view has a track");
+			return;
+		}
+		const auto track = core::utf16_to_utf8(std::wstring_view(GetTrackName(g_trackState.TrackID)));
+		g_gameMode = GAME_IN_PROGRESS;
+		core::json::writer json;
+		json.object();
+		const auto text = AppDescribe(json);
+		json.end_object();
+		g_gameMode = TRACK_MENU;
+		log.check(text.starts_with("race: " + track) && text.find("speed") != std::string::npos &&
+		              json.str().find("\"lap\":") != std::string::npos,
+		          "the agent's view names the race, its track and the HUD's numbers");
 	}
 
 	// ---- The scene: 3D faces drawn as 2D polygons by the painter's algorithm ----
@@ -968,6 +981,7 @@ int AppRunTests()
 	TestPauseEndsWithRace(log);
 	TestWindowPresentation(log);
 	TestMinimizeSilencesEngine(log);
+	TestAgentView(log);
 	TestScenePainterOrder(log);
 	TestSceneObjectOnSurface(log);
 	TestSceneConvexParts(log);

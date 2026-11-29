@@ -24,4 +24,4 @@ def draw(canvas: Canvas) -> None:
 
 
 if __name__ == "__main__":
-    raise SystemExit(generate(draw, ROOT / "src/res/stuntcarracer.ico"))
+    raise SystemExit(generate(draw, ROOT / "src/res/stuntcarracer.ico", {ROOT / "src/res/app-icon.bmp": 128}))

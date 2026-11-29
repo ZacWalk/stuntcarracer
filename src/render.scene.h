@@ -157,8 +157,9 @@ public:
 	void DrawScreenTriangleFan(const Point2D* pts, int numPoints, uint32_t color);
 	void FillRect(int x1, int y1, int x2, int y2, uint32_t color);
 	void BlendRect(int x1, int y1, int x2, int y2, uint32_t color, uint8_t opacity);
-	void DrawGameText(int x, int y, std::wstring_view text, uint32_t color);
-	void DrawTextLargeCentered(int y, std::wstring_view text, uint32_t color);
+	// The 8x8 font, each of its pixels scale pixels square.
+	void DrawGameText(int x, int y, std::wstring_view text, uint32_t color, int scale = 1);
+	void DrawTextLargeCentered(int y, std::wstring_view text, uint32_t color, int scale = 2);
 
 	// Draws the frame with its top left at origin.
 	void Draw(render::draw_context& dc, core::pointi origin);

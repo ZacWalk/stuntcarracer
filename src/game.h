@@ -5,14 +5,6 @@ enum class icon_index : int
 {
 	none
 };
-enum class command_group : int
-{
-	none
-};
-enum class commands : int
-{
-	none
-};
 
 #include "libdesktop/ui.h"
 #include "libdesktop/ui/menu_bar.h"
@@ -52,7 +44,7 @@ constexpr int WINDOW_HEIGHT = 480;
 // using core::rgb's logical channel order.
 constexpr uint32_t D3DCOLOR_ARGB(const uint32_t a, const uint32_t r, const uint32_t g, const uint32_t b)
 {
-	return (a & 0xff) << 24 | (r & 0xff) << 16 | (g & 0xff) << 8 | b & 0xff;
+	return (a & 0xff) << 24 | (r & 0xff) << 16 | (g & 0xff) << 8 | (b & 0xff);
 }
 
 constexpr uint32_t XRGB(const uint32_t r, const uint32_t g, const uint32_t b)
@@ -86,6 +78,15 @@ void GameClose();
 std::string GameWindowTitle(bool sound_available);
 
 bool GameIsPaused();
+
+namespace core::json
+{
+	class writer;
+}
+
+// What the window shows, for an agent's ui_state: the screen, the track and, in a race, its state, into an open
+// object and as text.
+std::string AppDescribe(core::json::writer& json);
 
 // The game runs happily with no audio device — and the headless tests never
 // create one — so every sound call has to tolerate a buffer that is not there.
@@ -141,7 +142,8 @@ struct DrivingKeys
 };
 
 // Entry points implemented by the game and driven by main.cpp
-bool AppInit();
+// sound: whether to open the audio device at all.
+bool AppInit(bool sound);
 // One fixed step of the game, with the driving keys held during it.
 void AppStep(const DrivingKeys& keys);
 // The fixed steps a second, which the Speed menu changes.
@@ -155,8 +157,8 @@ void AppHandleKeyDown(char32_t nChar);
 void AppIdleMinimized();
 int AppRunTests();
 
-// False when AppInit found no usable audio device; the game then runs silent
-// and its window title says so.
+// False when AppInit found no usable audio device, or was asked for none; the
+// game then runs silent and its window title says so.
 extern bool g_soundAvailable;
 
 // The drawn menu bar, with its accelerators. The ui app owns the returned commands.
@@ -198,24 +200,25 @@ enum GameModeType
 	GAME_OVER
 };
 
-constexpr int IDM_TRACK_FIRST = 1000;
-constexpr int IDM_START_RACE = 1010;
-constexpr int IDM_BACK_TO_MENU = 1011;
-constexpr int IDM_PAUSE = 1012;
-constexpr int IDM_RESUME = 1013;
-constexpr int IDM_REVERSE_CAR = 1014;
-constexpr int IDM_EXIT = 1015;
+// A menu command's id names it to an agent and to the self-tests. Each is the name an agent read from the menu and
+// row before commands had ids, so a session's names stayed the same. A track's is track_ and its name,
+// track_little_ramp, and a scenery's view_scenery_1 to view_scenery_5.
+constexpr std::string_view IDM_START_RACE = "game_start_race";
+constexpr std::string_view IDM_RESTART_RACE = "game_restart_race";
+constexpr std::string_view IDM_BACK_TO_MENU = "game_back_to_menu";
+constexpr std::string_view IDM_PAUSE = "game_pause";
+constexpr std::string_view IDM_RESUME = "game_resume";
+constexpr std::string_view IDM_REVERSE_CAR = "game_reverse_car";
+constexpr std::string_view IDM_EXIT = "game_exit";
 
-constexpr int IDM_OUTSIDE_VIEW = 1100;
-constexpr int IDM_SHOW_STATS = 1101;
-constexpr int IDM_SCENERY_FIRST = 1110;
+constexpr std::string_view IDM_OUTSIDE_VIEW = "view_outside_camera";
+constexpr std::string_view IDM_SHOW_STATS = "view_show_stats";
 
-constexpr int IDM_SPEED_INCREASE = 1200;
-constexpr int IDM_SPEED_DECREASE = 1201;
+constexpr std::string_view IDM_SPEED_INCREASE = "speed_increase_speed";
+constexpr std::string_view IDM_SPEED_DECREASE = "speed_decrease_speed";
 
-constexpr int IDM_PAUSE_PLAYER = 1300;
-constexpr int IDM_PAUSE_OPPONENT = 1301;
-constexpr int IDM_RESTART_RACE = 1302;
+constexpr std::string_view IDM_PAUSE_PLAYER = "debug_pause_player";
+constexpr std::string_view IDM_PAUSE_OPPONENT = "debug_pause_opponent";
 
 // ---------------------------------------------------------------------------
 // 3D math: rotations, angles, world coordinates
