@@ -2,8 +2,8 @@
 
 [![Build](https://github.com/ZacWalk/stuntcarracer/actions/workflows/build.yml/badge.svg)](https://github.com/ZacWalk/stuntcarracer/actions/workflows/build.yml)
 
-A C++ port, for Windows and Linux, of Geoff Crammond's 1989 elevated-track
-racing game, based on
+A C++23 port, for Windows, Linux and macOS, of Geoff Crammond's 1989
+elevated-track racing game, based on
 [stuntcarremake](http://sourceforge.net/projects/stuntcarremake/). Two cars race
 head-to-head over ramps and broken bridges; the track is the obstacle.
 
@@ -40,25 +40,26 @@ the finish and showed *GAME OVER*; this port never enters that state, so the
 
 ## Building
 
-Windows x64 needs Visual Studio with the Desktop C++ workload, which the
-vendored [dd](https://github.com/ZacWalk/dd) finds, with its CMake and Ninja.
+Windows x64 needs Visual Studio with the Desktop C++ workload, which
+`dd.ps1` finds, with its CMake and Ninja.
 libdesktop is built from a sibling `../libdesktop` checkout where there is one,
 otherwise fetched at the revision pinned in `cmake/dd-dependencies.json`.
 
 ```powershell
-.\dd.ps1 build                  # both configurations
-.\dd.ps1 test --label headless  # the gate, in both; --label stuntcarracer runs the same tests
+.\dd.ps1 build             # both configurations
+.\dd.ps1 test -L headless  # the gate, in both; -L stuntcarracer runs the same tests
 ```
 
-The game is `exe\stunt-car-racer-64.exe` (`stunt-car-racer-64d.exe` for Debug);
-an unfiltered `.\dd.ps1 test` also opens its window briefly. dd builds no GUI
-target on Linux, which needs GCC 13, CMake, Ninja and the development packages
-of libdesktop's Linux backend
-([.github/workflows/build.yml](.github/workflows/build.yml) installs them):
+The game is `exe\stunt-car-racer-64.exe` (`stunt-car-racer-64d.exe` for Debug).
+Linux (GCC 13,
+CMake, Ninja and libdesktop's Linux dependencies —
+[.github/workflows/build.yml](.github/workflows/build.yml) installs them) and
+macOS (Xcode Command Line Tools, CMake and Ninja) build with `./dd` or the
+CMake presets:
 
 ```bash
-cmake --preset linux-release && cmake --build --preset linux-release
-ctest --preset linux-release     # the gate; linux-debug for Debug
+cmake --preset linux-release && cmake --build --preset linux-release   # or macos-release
+ctest --preset linux-release     # the gate; linux-debug / macos-debug for Debug
 ./exe/stunt-car-racer-64         # play; stunt-car-racer-64d is the Debug build
 ```
 
@@ -70,17 +71,18 @@ without building (`release`, `linux-debug`, `linux-release`); run directly, pipe
 both streams so that PowerShell waits:
 `& .\exe\stunt-car-racer-64.exe -test 2>&1 | Out-Host; $LASTEXITCODE`.
 
-`stunt-car-racer-64 -mcp` serves the game to an agent
-([libdesktop's agent mode](https://github.com/ZacWalk/libdesktop/blob/main/docs/agent.md)):
-out of sight and silent unless `-mcp-ui:visible` asks for the window, played
-through the menus' commands and the keys, with `ui_state` describing the race.
+`stunt-car-racer-64 -mcp` serves the game over MCP ([docs/mcp.md](docs/mcp.md)
+and [libdesktop's docs/mcp.md](https://github.com/ZacWalk/libdesktop/blob/main/docs/mcp.md)):
+out of sight and silent unless `-mcp-ui:visible` asks for the window, with
+`race_start`, `race_step` and `race_state` for deterministic driving and
+telemetry alongside the menus' commands.
 
 `python tools\generate_icon.py` regenerates the icon from the car and
-elevated-track vectors - `src\res\stuntcarracer.ico` in nine sizes, and
-`src\res\app-icon.bmp`, the window's icon under X11 (Wayland takes one from a
-desktop launcher, which the game does not install) - with Python 3.9+ and the
-vendored `tools\iconlib.py`. `--check` verifies them, and
-`--output tmp\icon-128.png --size 128` writes another size.
+elevated-track vectors - `src\res\stuntcarracer.ico` in nine sizes,
+`src\res\app-icon.icns` (macOS), and `src\res\app-icon.bmp`, the window's icon
+under X11 (Wayland takes one from a desktop launcher, which the game does not
+install) - with Python 3.9+ and the vendored `tools\iconlib.py`. `--check`
+verifies them, and `--output tmp\icon-128.png --size 128` writes another size.
 
 [AGENTS.md](AGENTS.md) has the conventions for contributors and coding agents.
 

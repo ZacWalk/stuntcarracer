@@ -6,15 +6,22 @@ the game, its renderer, building and the licence.
 
 ## Layout
 
-- `src/main.cpp` runs the game in a libdesktop `ui::shell`: its menus, the
-  canvas the scene is drawn on (`AppDraw`), the fixed step that reads the held
-  driving keys (`AppStep`), the keys the game takes directly, and its agent
-  mode (`-mcp`, libdesktop's docs/agent.md), which refuses Exit to an agent and
+- `src/main.cpp` runs the game in a libdesktop `ui::shell`: its menus
+  (`BuildGameMenu`), the canvas the scene is drawn on (`AppDraw`), the fixed
+  step that reads the held driving keys (`AppStep`), the keys the game takes
+  directly, and its MCP server (`-mcp`, [docs/mcp.md](docs/mcp.md) and
+  [libdesktop's docs/mcp.md](https://github.com/ZacWalk/libdesktop/blob/main/docs/mcp.md)), which
+  adds `race_start`, `race_step` and `race_state`, refuses Exit to an agent and
   describes the race with `AppDescribe`.
-- `src/game.h` and `src/game*.cpp` are the game, one subject per file; each
-  file's header comment says what it holds. `BuildGameMenu` in `game.cpp`
-  builds the menus, their accelerators and each command's id, which names it
-  to an agent and to the self-tests (`game.h`); a null row is a separator.
+- `src/game.h` and `src/game*.cpp` are the simulation module, one subject per
+  file; each file's header comment says what it holds. `game.cpp` owns the
+  simulation state, fixed-step updates, viewpoints, control actions and the
+  read-only `GameViewState` snapshot, with no UI menu or draw coupling.
+- `src/game_view.h` and `src/game_view.cpp` are the presentation and UI layer:
+  `AppDraw`, `OnFrameRender`, HUD text, car geometry/resources, and
+  `BuildGameMenu`, which builds the menus, their accelerators and each
+  command's id (`IDM_*`, naming it to an agent and to the self-tests); a null
+  row is a separator.
 - `src/render.scene.*` is the renderer: the game's 3D faces drawn as libdesktop
   polygons by the painter's algorithm. Its comments document the ordering.
 - `Tracks/`, `Sounds/` and `Bitmap/` are compiled in by
@@ -23,11 +30,10 @@ the game, its renderer, building and the licence.
 
 ## Build and test
 
-- Verify with `.\dd.ps1 test --label stuntcarracer` (the same tests as
-  `headless`), which builds both configurations and runs the self-tests
-  (`-test`) and the smoke test of the game's agent session (`-mcp`), and on
-  Linux with `ctest --preset linux-debug` (and `linux-release`) after building
-  those presets: dd's GUI targets are Windows-only.
+- Verify with `.\dd.ps1 test -L stuntcarracer` (or `./dd test` on Linux/macOS;
+  `-L headless` runs the same tests), which builds both configurations and runs
+  the self-tests (`-test`) and the smoke test of the game's agent session (`-mcp`), on both
+  Windows and Linux (`linux-debug` / `linux-release` presets).
 - Run them after touching `game.drive.cpp`, `game.track.cpp` or any shared
   physics or track geometry: the chain drop on every track catches a car that
   sinks through or floats above the road.
@@ -42,14 +48,10 @@ the game, its renderer, building and the licence.
   Both targets build with no warnings at MSVC's `/W4` and GCC's
   `-Wall -Wextra`, and `.clang-tidy` names the bug-finding and performance
   checks the code is linted against.
-- `dd.ps1` and `.dd/` are the upstream [dd](https://github.com/ZacWalk/dd)
-  files, with hashes in [docs/dd-upstream.json](docs/dd-upstream.json); do not
-  edit them. Keep project configuration in `dd.psd1`. The one dependency,
+- `dd.ps1` (Windows) and `./dd` (Linux/macOS) are thin local wrappers over
+  `CMakePresets.json`. The one dependency,
   libdesktop, is pinned in `cmake/dd-dependencies.json`, which also names the
-  sibling `../libdesktop` checkout built in its place when present. Upstream dd
-  documents its
-  [CLI and MCP modes](https://github.com/ZacWalk/dd/blob/main/docs/mcp.md#two-modes)
-  and [built-in commands](https://github.com/ZacWalk/dd/blob/main/docs/cli.md#commands).
+  sibling `../libdesktop` checkout built in its place when present.
 
 ## Rules
 

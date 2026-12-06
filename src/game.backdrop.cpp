@@ -117,37 +117,21 @@ void SetSceneryType(const int32_t type)
 	if (type >= MIN_SCENERY_TYPE && type <= MAX_SCENERY_TYPE) current_scenery_type = type;
 }
 
-static void DrawHorizon(SceneRenderer& r, double viewpoint_y, double viewpoint_x_angle, double viewpoint_z_angle)
+static void ProjectHorizonEndpoints(double viewpoint_y, double viewpoint_x_angle, double viewpoint_z_angle,
+                                    int32_t screen_width, int32_t screen_height, COORD_2D screen_coords[2])
 {
-	bool upside_down = false;
-
-	// Two co-ordinates defining the horizon line — large but finite world
-	// extents so the perspective projection (with the focal length used below)
-	// places the horizon near the visible centre of the screen.
 	struct HorizonPoint
 	{
 		double x, y, z;
 	};
-	HorizonPoint plane[2] = {
-		{-65536.0f, 0.0f, 65536.0f}, // left
-		{65536.0f, 0.0f, 65536.0f},  // right
+	const HorizonPoint plane[2] = {
+		{-65536.0f, 0.0f, 65536.0f},
+		{65536.0f, 0.0f, 65536.0f},
 	};
-	COORD_2D screen_coords[2];
-
-	auto [screen_width, screen_height] = GetScreenDimensions(r);
-
-	// Calculate y adjustment depending upon viewpoint_x_angle.
-	// Needed because only two horizon points are used rather than four.
-	// When the rotated z values are negative (viewpoint pitched past the zenith
-	// or nadir) the resulting y values are negated so the y adjustment must
-	// also change sign.
 	const bool inverted_pitch = viewpoint_x_angle >= 0.5f * SCR_PI && viewpoint_x_angle < 1.5f * SCR_PI;
-	// viewpoint_y is in render-space world units.
-	double y_adjust = viewpoint_y;
-	if (!inverted_pitch) y_adjust = -y_adjust;
-	y_adjust *= 0.5f; // reduce using PC_FACTOR
+	double y_adjust = inverted_pitch ? viewpoint_y : -viewpoint_y;
+	y_adjust *= 0.5f;
 
-	// Rotate two points about x/z axis and perform perspective projection
 	const double sin_x = std::sin(viewpoint_x_angle);
 	const double cos_x = std::cos(viewpoint_x_angle);
 	const double sin_z = std::sin(viewpoint_z_angle);
@@ -156,128 +140,29 @@ static void DrawHorizon(SceneRenderer& r, double viewpoint_y, double viewpoint_x
 
 	for (int32_t i = 0; i < 2; i++)
 	{
-		double x = plane[i].x;
-		double y = plane[i].y + y_adjust;
-		double z = plane[i].z;
+		const double x = plane[i].x;
+		const double y0 = plane[i].y + y_adjust;
+		const double z = plane[i].z;
+		const double rot_y_x = y0 * cos_x - z * sin_x;
+		const double rot_z = y0 * sin_x + z * cos_x;
+		const double rot_x = x * cos_z - rot_y_x * sin_z;
+		const double rot_y = x * sin_z + rot_y_x * cos_z;
 
-		// rotate about x axis
-		const double rot_y_x = y * cos_x - z * sin_x;
-		const double rot_z = y * sin_x + z * cos_x;
-
-		// rotate about z axis
-		y = rot_y_x;
-		const double rot_x = x * cos_z - y * sin_z;
-		const double rot_y = x * sin_z + y * cos_z;
-
-		// perspective projection — focal length tracks the smaller of the
-		// height- and width-based reference scales so wider/taller windows
-		// reveal more world (matching the 3D projection) instead of cropping.
 		double zd = rot_z / focal;
 		if (std::fabs(zd) < 1.0f) zd = (zd < 0.0f) ? -1.0f : 1.0f;
 
 		screen_coords[i].x = static_cast<int32_t>(rot_x / zd) + screen_width / 2;
 		screen_coords[i].y = static_cast<int32_t>(rot_y / zd) + screen_height / 2;
 	}
+}
 
-	int32_t x1 = screen_coords[0].x;
-	int32_t y1 = screen_coords[0].y;
-	int32_t x2 = screen_coords[1].x;
-	int32_t y2 = screen_coords[1].y;
-
-	// Draw required rectangular sections
+static void FillHorizonBands(SceneRenderer& r, bool on_screen, bool upside_down, int32_t x1, int32_t y1, int32_t x2,
+                             int32_t y2, int32_t max_x, int32_t max_y)
+{
 	constexpr int32_t min_x = 0;
-	int32_t max_x = screen_width - 1;
-	const int32_t max_y = screen_height - 1;
-	int32_t ytop = 0, ybottom = 0, colour_index = 0;
+	int32_t colour_index = 0;
 
-	if (x1 > x2 || (x1 == x2 && y1 > y2)) upside_down = !upside_down;
-
-	auto clip = ClipLine(x1, y1, x2, y2, screen_width, screen_height);
-	bool on_screen = clip.on_screen;
-	x1 = clip.x1;
-	y1 = clip.y1;
-	x2 = clip.x2;
-	y2 = clip.y2;
-
-	// Get smallest and largest y
-	int32_t xs, ys, xl, yl;
-	if (y2 < y1)
-	{
-		xs = x2;
-		ys = y2;
-		xl = x1;
-		yl = y1;
-	}
-	else
-	{
-		xs = x1;
-		ys = y1;
-		xl = x2;
-		yl = y2;
-	}
-
-	// Special check for when line has been clipped to a single
-	// pixel (i.e. one of the four corners of the screen)
-	if (xs == xl && ys == yl) on_screen = false;
-
-	if (on_screen)
-	{
-		// Draw top rectangle
-		bool draw = false;
-
-		if (!upside_down)
-		{
-			colour_index = SKY_COLOUR;
-
-			if (ys != yl)
-			{
-				ytop = 0;
-				ybottom = xl > min_x && xl < max_x ? yl : yl - 1;
-				draw = true;
-			}
-			else if (ys > 0)
-			{
-				ytop = 0;
-				ybottom = (xs == min_x && xl == max_x) || (xs == max_x && xl == min_x) ? ys - 1 : ys;
-				draw = true;
-			}
-		}
-		else
-		{
-			colour_index = GROUND_COLOUR;
-
-			if (ys != yl)
-			{
-				if (ys > 0)
-				{
-					ytop = 0;
-					ybottom = ys - 1;
-					draw = true;
-				}
-			}
-			else if ((xs == min_x && xl == max_x) || (xs == max_x && xl == min_x))
-			{
-				ytop = 0;
-				ybottom = ys;
-				draw = true;
-			}
-		}
-
-		if (draw) r.FillRect(min_x, ytop, max_x, ybottom, SCRGB(colour_index));
-
-		// Draw bottom rectangle — fill the area that the top rectangle missed
-		colour_index = colour_index == SKY_COLOUR ? GROUND_COLOUR : SKY_COLOUR;
-
-		if (draw)
-		{
-			if (ybottom < max_y) r.FillRect(min_x, ybottom + 1, max_x, max_y, SCRGB(colour_index));
-		}
-		else
-		{
-			r.FillRect(min_x, 0, max_x, max_y, SCRGB(colour_index));
-		}
-	}
-	else // horizon line is off screen
+	if (!on_screen)
 	{
 		const bool off_top = y1 <= 0 && y2 <= 0;
 		const bool off_bottom = y1 >= max_y && y2 >= max_y;
@@ -290,74 +175,104 @@ static void DrawHorizon(SceneRenderer& r, double viewpoint_y, double viewpoint_x
 		else if (off_right) colour_index = y1 > y2 ? SKY_COLOUR : GROUND_COLOUR;
 
 		r.FillRect(min_x, 0, max_x, max_y, SCRGB(colour_index));
+		return;
 	}
 
-	// draw sloping ground section
-	if (on_screen && y1 != y2)
+	const int32_t xs = y2 < y1 ? x2 : x1;
+	const int32_t ys = y2 < y1 ? y2 : y1;
+	const int32_t xl = y2 < y1 ? x1 : x2;
+	const int32_t yl = y2 < y1 ? y1 : y2;
+
+	int32_t ytop = 0, ybottom = 0;
+	bool draw = false;
+	if (!upside_down)
 	{
-		int32_t sides = 0;
-		Point2D points[MAX_POLY_SIDES];
-
-		if (y1 < y2)
+		colour_index = SKY_COLOUR;
+		if (ys != yl)
 		{
-			// ground on left area of screen
-
-			// Adjust to include last pixel in polygon
-			++y2;
-
-			if (x1 > min_x)
-			{
-				points[sides].x = min_x;
-				points[sides].y = y1;
-				sides++;
-			}
-
-			points[sides].x = x1;
-			points[sides].y = y1;
-			sides++;
-			points[sides].x = x2;
-			points[sides].y = y2;
-			sides++;
-
-			if (x2 > min_x)
-			{
-				points[sides].x = min_x;
-				points[sides].y = y2;
-				sides++;
-			}
+			ybottom = xl > min_x && xl < max_x ? yl : yl - 1;
+			draw = true;
 		}
-		else
+		else if (ys > 0)
 		{
-			// ground on right area of screen
-
-			// Adjust to include last pixel in polygon
-			++y1;
-			++max_x;
-
-			if (x1 < max_x)
-			{
-				points[sides].x = max_x;
-				points[sides].y = y1;
-				sides++;
-			}
-
-			points[sides].x = x1;
-			points[sides].y = y1;
-			sides++;
-			points[sides].x = x2;
-			points[sides].y = y2;
-			sides++;
-
-			if (x2 < max_x)
-			{
-				points[sides].x = max_x;
-				points[sides].y = y2;
-				sides++;
-			}
+			ybottom = (xs == min_x && xl == max_x) || (xs == max_x && xl == min_x) ? ys - 1 : ys;
+			draw = true;
 		}
-
-		if (sides >= 3) r.DrawScreenTriangleFan(points, sides, SCRGB(GROUND_COLOUR));
 	}
+	else
+	{
+		colour_index = GROUND_COLOUR;
+		if (ys != yl)
+		{
+			if (ys > 0)
+			{
+				ybottom = ys - 1;
+				draw = true;
+			}
+		}
+		else if ((xs == min_x && xl == max_x) || (xs == max_x && xl == min_x))
+		{
+			ybottom = ys;
+			draw = true;
+		}
+	}
+
+	if (draw) r.FillRect(min_x, ytop, max_x, ybottom, SCRGB(colour_index));
+	colour_index = colour_index == SKY_COLOUR ? GROUND_COLOUR : SKY_COLOUR;
+	if (!draw) r.FillRect(min_x, 0, max_x, max_y, SCRGB(colour_index));
+	else if (ybottom < max_y) r.FillRect(min_x, ybottom + 1, max_x, max_y, SCRGB(colour_index));
+}
+
+static void DrawSlopingGround(SceneRenderer& r, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t max_x)
+{
+	constexpr int32_t min_x = 0;
+	int32_t sides = 0;
+	Point2D points[MAX_POLY_SIDES];
+
+	const bool ground_left = y1 < y2;
+	const int32_t edge_x = ground_left ? min_x : (max_x + 1);
+	if (ground_left) ++y2;
+	else ++y1;
+
+	const auto add = [&](const int32_t px, const int32_t py)
+	{
+		points[sides].x = px;
+		points[sides].y = py;
+		++sides;
+	};
+
+	if (ground_left ? (x1 > edge_x) : (x1 < edge_x)) add(edge_x, y1);
+	add(x1, y1);
+	add(x2, y2);
+	if (ground_left ? (x2 > edge_x) : (x2 < edge_x)) add(edge_x, y2);
+
+	if (sides >= 3) r.DrawScreenTriangleFan(points, sides, SCRGB(GROUND_COLOUR));
+}
+
+static void DrawHorizon(SceneRenderer& r, double viewpoint_y, double viewpoint_x_angle, double viewpoint_z_angle)
+{
+	auto [screen_width, screen_height] = GetScreenDimensions(r);
+	COORD_2D screen_coords[2];
+	ProjectHorizonEndpoints(viewpoint_y, viewpoint_x_angle, viewpoint_z_angle, screen_width, screen_height,
+	                        screen_coords);
+
+	int32_t x1 = screen_coords[0].x;
+	int32_t y1 = screen_coords[0].y;
+	int32_t x2 = screen_coords[1].x;
+	int32_t y2 = screen_coords[1].y;
+	const bool upside_down = x1 > x2 || (x1 == x2 && y1 > y2);
+
+	const auto clip = ClipLine(x1, y1, x2, y2, screen_width, screen_height);
+	x1 = clip.x1;
+	y1 = clip.y1;
+	x2 = clip.x2;
+	y2 = clip.y2;
+	const bool on_screen = clip.on_screen && !(x1 == x2 && y1 == y2);
+
+	const int32_t max_x = screen_width - 1;
+	const int32_t max_y = screen_height - 1;
+	FillHorizonBands(r, on_screen, upside_down, x1, y1, x2, y2, max_x, max_y);
+	if (on_screen && y1 != y2) DrawSlopingGround(r, x1, y1, x2, y2, max_x);
 }
 
 // ─── Scenery data ───────────────────────────────────────────────────────────

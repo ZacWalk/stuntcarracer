@@ -704,7 +704,7 @@ void SceneRenderer::Flush()
 		edges.emplace_back(from, to);
 		++groups[to].waiting;
 	}
-	std::sort(edges.begin(), edges.end());
+	std::ranges::sort(edges);
 	m_groupOrder.clear();
 
 	// Each turn draws the farthest group that no group still to come must precede; groups that must each come
@@ -750,8 +750,7 @@ void SceneRenderer::Flush()
 		for (auto face = begin; face != end; ++face)
 			m_commands.push_back({true, face->color, face->first, face->count, {}});
 
-		const auto next = std::lower_bound(edges.begin(), edges.end(),
-		                                   std::make_pair(g, std::numeric_limits<int>::min()));
+		const auto next = std::ranges::lower_bound(edges, std::make_pair(g, std::numeric_limits<int>::min()));
 		for (auto edge = next; edge != edges.end() && edge->first == g; ++edge)
 		{
 			auto& after = groups[edge->second];

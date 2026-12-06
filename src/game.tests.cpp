@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-#include "game.h"
+#include "game_view.h"
 #include "render.scene.h"
 
 #include "libdesktop/core/json_writer.h"
@@ -522,20 +522,20 @@ namespace
 		struct Expected
 		{
 			std::string_view id;
-			char32_t key;
+			platform::key key;
 			const char* what;
 		};
 		const Expected bindings[] = {
-			{IDM_BACK_TO_MENU, platform::keys::ESCAPE, "Esc returns to the track menu"},
-			{IDM_PAUSE, 'P', "P pauses"},
-			{IDM_RESUME, 'O', "O resumes"},
-			{IDM_REVERSE_CAR, 'R', "R reverses the car"},
-			{IDM_SHOW_STATS, platform::keys::F5, "F5 shows statistics"},
-			{IDM_PAUSE_PLAYER, platform::keys::F6, "F6 pauses the player"},
-			{IDM_PAUSE_OPPONENT, platform::keys::F7, "F7 pauses the opponent"},
-			{IDM_SPEED_INCREASE, platform::keys::F9, "F9 increases game speed"},
-			{IDM_SPEED_DECREASE, platform::keys::F10, "F10 decreases game speed"},
-			{IDM_RESTART_RACE, 'Z', "Z restarts the race"},
+			{IDM_BACK_TO_MENU, platform::key::escape, "Esc returns to the track menu"},
+			{IDM_PAUSE, platform::key::p, "P pauses"},
+			{IDM_RESUME, platform::key::o, "O resumes"},
+			{IDM_REVERSE_CAR, platform::key::r, "R reverses the car"},
+			{IDM_SHOW_STATS, platform::key::f5, "F5 shows statistics"},
+			{IDM_PAUSE_PLAYER, platform::key::f6, "F6 pauses the player"},
+			{IDM_PAUSE_OPPONENT, platform::key::f7, "F7 pauses the opponent"},
+			{IDM_SPEED_INCREASE, platform::key::f9, "F9 increases game speed"},
+			{IDM_SPEED_DECREASE, platform::key::f10, "F10 decreases game speed"},
+			{IDM_RESTART_RACE, platform::key::z, "Z restarts the race"},
 		};
 		for (const auto& expected : bindings)
 		{
@@ -550,8 +550,7 @@ namespace
 		bool labels_ok = true;
 		for (const auto& item : items)
 		{
-			if (item->text.find('\t') != std::string::npos ||
-			    (!item->accelerators.empty() && ui::accelerator_text(*item).empty()))
+			if (item->text.contains('\t') || (!item->accelerators.empty() && ui::accelerator_text(*item).empty()))
 			{
 				labels_ok = false;
 			}
@@ -574,7 +573,7 @@ namespace
 		// As the shell offers a key: to a command set over its menus, before the game.
 		ui::command_set commands;
 		commands.add_menus(BuildGameMenu());
-		const auto f10_dispatched = commands.key(platform::keys::F10, {});
+		const auto f10_dispatched = commands.key(platform::key::f10, {});
 		log.check(f10_dispatched, "F10 dispatches through the drawn menu accelerator path");
 
 		const auto start = FindMenuItem(BuildGameMenu(), IDM_START_RACE);
@@ -678,8 +677,7 @@ namespace
 		const auto text = AppDescribe(json);
 		json.end_object();
 		g_gameMode = TRACK_MENU;
-		log.check(text.starts_with("race: " + track) && text.find("speed") != std::string::npos &&
-		              json.str().find("\"lap\":") != std::string::npos,
+		log.check(text.starts_with("race: " + track) && text.contains("speed") && json.str().contains("\"lap\":"),
 		          "the agent's view names the race, its track and the HUD's numbers");
 	}
 
@@ -710,7 +708,7 @@ namespace
 	// Lighting scales a colour's channels alike, so a pure red, green or blue face stays one.
 	bool IsColour(const ui::test::fake_draw_context::polygon_draw& p, const uint32_t colour)
 	{
-		const auto& c = p.style.fill.color;
+		const auto c = p.style.fill.primary_color();
 		return (c.r > 0.0f) == ((colour >> 16 & 0xFF) != 0) && (c.g > 0.0f) == ((colour >> 8 & 0xFF) != 0) &&
 		       (c.b > 0.0f) == ((colour & 0xFF) != 0);
 	}
@@ -910,9 +908,9 @@ namespace
 		g_gameMode = TRACK_MENU;
 		AppStep({});
 
-		const auto canvas = std::make_shared<ui::canvas_element>([](render::draw_context& dc, const core::recti bounds)
+		const auto canvas = std::make_unique<ui::canvas_element>([](render::draw_context& dc, const core::recti bounds)
 		{ AppDraw(dc, bounds); });
-		const auto frame = ui::render_to_surface(canvas, {320, 240}, core::color(0.0f, 0.0f, 0.0f, 1.0f));
+		const auto frame = ui::render_to_surface(*canvas, {320, 240}, core::color(0.0f, 0.0f, 0.0f, 1.0f));
 		if (!frame)
 		{
 			log.check(false, "the frame is drawn with no window");
@@ -935,6 +933,19 @@ namespace
 		}
 		log.check(sky > 0 && ground > 0 && other > 320 * 240 / 50,
 		          "a track menu frame drawn with no window shows the sky, the ground and the track");
+
+		// Verify the simulation -> view snapshot tracks mode, camera and track switches cleanly.
+		const auto revBefore = GetGameViewState().trackRevision;
+		log.check(GameSelectTrack(BIG_RAMP) && GetGameViewState().trackRevision > revBefore &&
+		              GetTrackState().TrackID == BIG_RAMP,
+		          "GameSelectTrack updates the track and bumps the view snapshot revision");
+		const auto beforeCamera = GetGameViewState().outsideView;
+		GameToggleOutsideView();
+		log.check(GetGameViewState().outsideView != beforeCamera,
+		          "GetGameViewState exposes camera toggle state read-only");
+		GameToggleOutsideView();
+		GameSelectTrack(LITTLE_RAMP);
+		FreeResources();
 	}
 
 } // namespace
