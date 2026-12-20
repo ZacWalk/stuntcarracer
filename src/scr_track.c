@@ -1,28 +1,30 @@
-// game.track.cpp — Track data loading, conversion, and rendering.
+// The tracks: their Amiga data read and converted to pieces, and the pieces drawn.
 //
 // All Track data from Amiga StuntCarRacer is scaled by PC_FACTOR (2x).
 
-#include "game.h"
+#include "scr_game.h"
 
-#include "render.scene.h"
+#include "scr_scene.h"
+
+#include <string.h>
 
 // ---------------------------------------------------------------------------
 // Per-piece track arrays (populated by ReadAmigaTrackData)
 // ---------------------------------------------------------------------------
 
 // X/Z grid position for each piece (high nibble = Z, low nibble = X)
-static char Piece_X_Z_Position[MAX_PIECES_PER_TRACK];
+static uint8_t Piece_X_Z_Position[MAX_PIECES_PER_TRACK];
 
 // Angle and template index per piece.
 // Top 2 bits = rough angle (0/90/180/270). Bit 4 = extra 180-degree flip.
 // Low nibble = piece template index.
-static char Piece_Angle_And_Template[MAX_PIECES_PER_TRACK];
+static uint8_t Piece_Angle_And_Template[MAX_PIECES_PER_TRACK];
 
 // Left Y coordinate IDs per piece. Bit 7 = coords stored as words.
-static char Left_Y_Coordinate_ID[MAX_PIECES_PER_TRACK];
+static uint8_t Left_Y_Coordinate_ID[MAX_PIECES_PER_TRACK];
 
 // Right Y coordinate IDs per piece. Bit 7 = alternate road line colour.
-static char Right_Y_Coordinate_ID[MAX_PIECES_PER_TRACK];
+static uint8_t Right_Y_Coordinate_ID[MAX_PIECES_PER_TRACK];
 
 // Overall Y shift applied to all left-side Y coords for each piece.
 static int16_t Left_Overall_Y_Shift[MAX_PIECES_PER_TRACK];
@@ -34,655 +36,658 @@ static int16_t Right_Overall_Y_Shift[MAX_PIECES_PER_TRACK];
 // Y co-ordinate data for piece templates (B = bytes, W = words)
 // ---------------------------------------------------------------------------
 // clang-format off
-static uint8_t B1037[] =
+static const uint8_t B1037[] =
 {
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
-static uint8_t B1051[] =
+static const uint8_t B1051[] =
 {
 	0x00, 0x60, 0x61, 0x03, 0x44,
 	0x26, 0x28, 0x2a, 0x2c
 };
-static uint8_t W1060[] =
+static const uint8_t W1060[] =
 {
 	0x00, 0x00, 0x02, 0x00, 0x04, 0x00,
 	0x06, 0x00, 0x08, 0x00, 0x0a, 0x00,
 	0x0c, 0x00, 0x0e, 0x00, 0x10, 0x00
 };
-static uint8_t B1078[] =
+static const uint8_t B1078[] =
 {
 	0x00, 0x20, 0x40, 0x60, 0x01, 0x21, 0x41,
 	0x61, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02
 };
-static uint8_t B1092[] =
+static const uint8_t B1092[] =
 {
 	0x02, 0x61, 0x41, 0x21, 0x01, 0x60, 0x40,
 	0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
-static uint8_t B1106[] =
+static const uint8_t B1106[] =
 {
 	0x00, 0x60, 0x21, 0x51, 0x02,
 	0x22, 0x42, 0x62, 0x03, 0x13
 };
-static uint8_t B1116[] =
+static const uint8_t B1116[] =
 {
 	0x00, 0x20, 0x40, 0x70, 0x21,
 	0x41, 0x61, 0x02, 0x22, 0x32
 };
-static uint8_t B1126[] =
+static const uint8_t B1126[] =
 {
 	0x00, 0x02, 0x04, 0x06, 0xe7,
 	0x29, 0xca, 0x4b, 0x2c
 };
-static uint8_t B1135[] =
+static const uint8_t B1135[] =
 {
 	0x46, 0x96, 0x55, 0x85, 0x24,
 	0x33, 0xb2, 0x21, 0x00
 };
-static uint8_t B1144[] =
+static const uint8_t B1144[] =
 {
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x20,
 	0x40, 0x60, 0x01, 0x21, 0x41, 0x61, 0x02
 };
-static uint8_t B1158[] =
+static const uint8_t B1158[] =
 {
 	0x02, 0x02, 0x02, 0x02, 0x02, 0x71, 0x61,
 	0x41, 0x21, 0x01, 0x60, 0x40, 0x20, 0x00
 };
 
-static uint8_t B1172[] =
+static const uint8_t B1172[] =
 {
 	0x00, 0x10, 0x10, 0x10, 0x10,
 	0x10, 0x10, 0x90, 0x80
 };
-static uint8_t B1181[] =
+static const uint8_t B1181[] =
 {
 	0x10, 0x00, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x80, 0x90
 };
 
-static uint8_t B1190[] =
+static const uint8_t B1190[] =
 {
 	0x00, 0x01, 0x02, 0x03, 0x04, 0x05,
 	0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b
 };
-static uint8_t W1202[] =
+static const uint8_t W1202[] =
 {
 	0x1b, 0x80, 0x1c, 0x80, 0x1d, 0x80,
 	0x1e, 0x80, 0x1f, 0x80, 0x20, 0x80,
 	0xa1, 0x80, 0x80, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
-static uint8_t B1226[] =
+static const uint8_t B1226[] =
 {
 	0x4e, 0x1d, 0xdb, 0x0a, 0xa8,
 	0x36, 0x34, 0x22, 0x00
 };
-static uint8_t W1235[] =
+static const uint8_t W1235[] =
 {
 	0x00, 0x00, 0x9b, 0x20, 0x19, 0xe0,
 	0x18, 0xa0, 0x17, 0x60, 0x16, 0x20,
 	0x14, 0xe0, 0x13, 0xa0, 0x12, 0x60,
 	0x11, 0x20, 0x0f, 0xe0, 0x0e, 0xa0
 };
-static uint8_t B1259[] =
+static const uint8_t B1259[] =
 {
 	0x48, 0x27, 0x26, 0x35, 0x44, 0x63,
 	0x13, 0x42, 0x71, 0x21, 0x50, 0x00
 };
-static uint8_t B1271[] =
+static const uint8_t B1271[] =
 {
 	0x13, 0x03, 0x62, 0x42, 0x22,
 	0x02, 0x51, 0x21, 0xe0, 0x80
 };
-static uint8_t B1281[] =
+static const uint8_t B1281[] =
 {
 	0x05, 0x05, 0x85, 0x00, 0x00,
 	0x85, 0x05, 0x05, 0x05
 };
-static uint8_t B1290[] =
+static const uint8_t B1290[] =
 {
 	0x32, 0x22, 0x02, 0x61, 0x41,
 	0x21, 0x70, 0x40, 0xa0, 0x80
 };
-static uint8_t B1300[] =
+static const uint8_t B1300[] =
 {
 	0x00, 0x40, 0x01, 0x41, 0x02,
 	0x42, 0x03, 0x33, 0x63
 };
-static uint8_t B1309[] =
+static const uint8_t B1309[] =
 {
 	0x00, 0x20, 0x30, 0x30, 0x30,
 	0x30, 0x30, 0x30, 0x30, 0x30
 };
-static uint8_t B1319[] =
+static const uint8_t B1319[] =
 {
 	0x30, 0x10, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x00, 0x00
 };
-static uint8_t B1329[] =
+static const uint8_t B1329[] =
 {
 	0x00, 0x00, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x90, 0xb0
 };
-static uint8_t B1338[] =
+static const uint8_t B1338[] =
 {
 	0x30, 0x30, 0x30, 0x30, 0x30,
 	0x30, 0x30, 0xa0, 0x80
 };
-static uint8_t B1347[] =
+static const uint8_t B1347[] =
 {
 	0x00, 0x00, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x90, 0xb0
 };
-static uint8_t B1357[] =
+static const uint8_t B1357[] =
 {
 	0x30, 0x30, 0x30, 0x30, 0x30,
 	0x30, 0x30, 0x30, 0xa0, 0x80
 };
-static uint8_t B1367[] =
+static const uint8_t B1367[] =
 {
 	0x00, 0x21, 0x42, 0x53, 0xe4,
 	0x65, 0xe6, 0x57, 0x48
 };
-static uint8_t B1376[] =
+static const uint8_t B1376[] =
 {
 	0x00, 0x60, 0x41, 0x92, 0x62,
 	0xa3, 0x63, 0x14, 0x44
 };
-static uint8_t B1385[] =
+static const uint8_t B1385[] =
 {
 	0x00, 0x20, 0x40, 0xd0, 0x60,
 	0x60, 0xd0, 0x40, 0x20
 };
-static uint8_t B1394[] =
+static const uint8_t B1394[] =
 {
 	0x04, 0x63, 0xb3, 0x03, 0x42,
 	0x82, 0x31, 0x60, 0x00
 };
-static uint8_t B1403[] =
+static const uint8_t B1403[] =
 {
 	0xa6, 0x80, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x80, 0x35
 };
-static uint8_t B1412[] =
+static const uint8_t B1412[] =
 {
 	0x47, 0x87, 0x46, 0x75, 0x25, 0x44,
 	0x63, 0x03, 0x22, 0x41, 0x60, 0x00
 };
-static uint8_t B1424[] =
+static const uint8_t B1424[] =
 {
 	0x08, 0x27, 0x36, 0xc5, 0x44,
 	0x43, 0x32, 0x21, 0x00
 };
-static uint8_t B1433[] =
+static const uint8_t B1433[] =
 {
 	0x50, 0x50, 0x50, 0x50, 0xc0,
 	0x30, 0x20, 0x10, 0x00
 };
-static uint8_t B1442[] =
+static const uint8_t B1442[] =
 {
 	0x00, 0x00, 0x10, 0x30, 0x60,
 	0x11, 0x51, 0x22, 0x72
 };
-static uint8_t B1451[] =
+static const uint8_t B1451[] =
 {
 	0x00, 0x60, 0x41, 0xa2, 0xd2, 0x62,
 	0xf2, 0x72, 0x72, 0x72, 0x72, 0x72
 };
-static uint8_t B1463[] =
+static const uint8_t B1463[] =
 {
 	0x22, 0xb2, 0x32, 0xa2, 0x12,
 	0xf1, 0x31, 0x60, 0x00
 };
-static uint8_t B1472[] =
+static const uint8_t B1472[] =
 {
 	0x0a, 0x68, 0x47, 0x26, 0x05,
 	0x63, 0x42, 0x21, 0x00
 };
-static uint8_t B1481[] =
+static const uint8_t B1481[] =
 {
 	0x00, 0x10, 0x30, 0x60, 0x21, 0x71,
 	0x42, 0x13, 0x63, 0x34, 0x05, 0x55
 };
-static uint8_t B1493[] =
+static const uint8_t B1493[] =
 {
 	0x55, 0x26, 0x76, 0x47, 0x18, 0x68,
 	0x39, 0x8a, 0x00, 0x00, 0x00, 0x00
 };
-static uint8_t B1505[] =
+static const uint8_t B1505[] =
 {
 	0x00, 0xc7, 0x76, 0x26, 0x55, 0x05,
 	0x34, 0x63, 0x13, 0x42, 0x71, 0x21
 };
-static uint8_t B1517[] =
+static const uint8_t B1517[] =
 {
 	0x21, 0x60, 0x30, 0x10, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
-static uint8_t B1529[] =
+static const uint8_t B1529[] =
 {
 	0x8a, 0x80, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x80, 0x4c
 };
-static uint8_t B1538[] =
+static const uint8_t B1538[] =
 {
 	0x00, 0x41, 0x03, 0x44, 0x06,
 	0x47, 0x09, 0x4a, 0x0c
 };
-static uint8_t B1547[] =
+static const uint8_t B1547[] =
 {
 	0x70, 0x50, 0x30, 0x10, 0x00,
 	0x10, 0x30, 0x50, 0x70
 };
-static uint8_t B1556[] =
+static const uint8_t B1556[] =
 {
 	0xaa, 0x80, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x80, 0x2a
 };
-static uint8_t B1565[] =
+static const uint8_t B1565[] =
 {
 	0x59, 0x49, 0x39, 0xa9, 0x63,
 	0x63, 0x63, 0x63, 0x47
 };
-static uint8_t B1574[] =
+static const uint8_t B1574[] =
 {
 	0x00, 0x00, 0x00, 0x10, 0x30, 0x50,
 	0x01, 0x31, 0x71, 0x42, 0x23, 0x14
 };
-static uint8_t B1586[] =
+static const uint8_t B1586[] =
 {
 	0x62, 0x62, 0x62, 0xd2, 0x42, 0xa2,
 	0x02, 0x61, 0xb1, 0x01, 0x40, 0x00
 };
-static uint8_t B1598[] =
+static const uint8_t B1598[] =
 {
 	0x00, 0x40, 0x01, 0x41, 0x02, 0x42, 0x03,
 	0x43, 0x04, 0x64, 0x45, 0x26, 0x07, 0x67
 };
-static uint8_t B1612[] =
+static const uint8_t B1612[] =
 {
 	0x00, 0x10, 0x20, 0x30, 0x40,
 	0x40, 0x40, 0x40, 0x40, 0x40
 };
-static uint8_t B1622[] =
+static const uint8_t B1622[] =
 {
 	0x00, 0x00, 0x00, 0x00, 0x00,
 	0x10, 0x30, 0x60, 0x21
 };
-static uint8_t B1631[] =
+static const uint8_t B1631[] =
 {
 	0x8d, 0x80, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x00
 };
-static uint8_t W1640[] =
+static const uint8_t W1640[] =
 {
 	0x00, 0x00, 0x00, 0x00, 0x80, 0x00,
 	0x9c, 0x80, 0x1c, 0x80, 0x9c, 0x80,
 	0x80, 0x00, 0x00, 0x00, 0x00, 0x00
 };
-static uint8_t B1658[] =
+static const uint8_t B1658[] =
 {
 	0x00, 0x00, 0x10, 0x20, 0x40,
 	0x60, 0x01, 0x31, 0x71
 };
-static uint8_t B1667[] =
+static const uint8_t B1667[] =
 {
 	0x00, 0x10, 0x30, 0x70, 0x31,
 	0x71, 0xb2, 0x52, 0x62
 };
-static uint8_t B1676[] =
+static const uint8_t B1676[] =
 {
 	0x00, 0x00, 0x00, 0x10, 0x30,
 	0x60, 0x21, 0x02, 0x03
 };
-static uint8_t B1685[] =
+static const uint8_t B1685[] =
 {
 	0x00, 0x10, 0x30, 0x60, 0x21,
 	0x71, 0x62, 0x53, 0x44
 };
-static uint8_t B1694[] =
+static const uint8_t B1694[] =
 {
 	0x00, 0x70, 0x61, 0x52, 0x43,
 	0x34, 0x25, 0x16, 0x07
 };
-static uint8_t B1703[] =
+static const uint8_t B1703[] =
 {
 	0x00, 0x00, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x80, 0x2e
 };
-static uint8_t B1712[] =
+static const uint8_t B1712[] =
 {
 	0x00, 0x01, 0xf1, 0x52, 0xa3,
 	0x63, 0x94, 0x34, 0x54
 };
-static uint8_t B1721[] =
+static const uint8_t B1721[] =
 {
 	0x00, 0x30, 0xd0, 0x70, 0x11,
 	0xa1, 0x31, 0x41, 0x41, 0x41
 };
-static uint8_t B1731[] =
+static const uint8_t B1731[] =
 {
 	0x40, 0x10, 0x00, 0x00, 0x00,
 	0x10, 0x40, 0x11, 0x61
 };
-static uint8_t B1740[] =
+static const uint8_t B1740[] =
 {
 	0x40, 0x40, 0x40, 0x40, 0x40,
 	0x40, 0x30, 0x20, 0x10, 0x00
 };
-static uint8_t W1750[] =
+static const uint8_t W1750[] =
 {
 	0x9a, 0xc0, 0x80, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x80, 0x00, 0x0c, 0x80
 };
-static uint8_t B1768[] =
+static const uint8_t B1768[] =
 {
 	0x24, 0x03, 0x02, 0x21, 0x60,
 	0x30, 0x10, 0x00, 0x00
 };
-static uint8_t B1777[] =
+static const uint8_t B1777[] =
 {
 	0x47, 0x46, 0x65, 0x25, 0x05,
 	0x05, 0x15, 0x35, 0x75
 };
-static uint8_t B1786[] =
+static const uint8_t B1786[] =
 {
 	0x80, 0xe6, 0x16, 0x45, 0x74,
 	0x24, 0x53, 0x23, 0x13
 };
-static uint8_t B1795[] =
+static const uint8_t B1795[] =
 {
 	0x46, 0x25, 0x14, 0x13, 0x22,
 	0x41, 0x70, 0x30, 0x00
 };
-static uint8_t B1804[] =
+static const uint8_t B1804[] =
 {
 	0x00, 0x01, 0x12, 0x33, 0x54,
 	0x75, 0x17, 0x38, 0x59, 0x7a
 };
-static uint8_t B1814[] =
+static const uint8_t B1814[] =
 {
 	0x02, 0x71, 0xd1, 0x21, 0x60,
 	0x30, 0x10, 0x00, 0x00
 };
-static uint8_t B1823[] =
+static const uint8_t B1823[] =
 {
 	0x00, 0x00, 0x10, 0x30, 0x60,
 	0x21, 0xd1, 0x71, 0x02
 };
-static uint8_t B1832[] =
+static const uint8_t B1832[] =
 {
 	0x00, 0x40, 0x81, 0x31, 0xd1,
 	0x61, 0xf1, 0x71, 0x71
 };
-static uint8_t B1841[] =
+static const uint8_t B1841[] =
 {
 	0x22, 0x61, 0x21, 0x60, 0x30,
 	0x10, 0x00, 0x00, 0x00
 };
-static uint8_t B1850[] =
+static const uint8_t B1850[] =
 {
 	0x00, 0x60, 0x41, 0x22, 0x03, 0x63,
 	0x44, 0x25, 0x06, 0x66, 0x47, 0x28
 };
-static uint8_t B1862[] =
+static const uint8_t B1862[] =
 {
 	0x00, 0x00, 0x10, 0x30, 0x60,
 	0x21, 0x71, 0x52, 0x43
 };
-static uint8_t B1871[] =
+static const uint8_t B1871[] =
 {
 	0x24, 0x45, 0xe6, 0x80, 0x21,
 	0x42, 0x63, 0x05, 0x26
 };
-static uint8_t W1880[] =
+static const uint8_t W1880[] =
 {
 	0x28, 0x60, 0x27, 0xc0, 0x27, 0x40,
 	0x26, 0xe0, 0x26, 0xa0, 0x26, 0x80,
 	0x26, 0x80, 0x26, 0xa0, 0x26, 0xe0,
 	0x27, 0x20, 0xa7, 0x60, 0x00, 0x00
 };
-static uint8_t B1904[] =
+static const uint8_t B1904[] =
 {
 	0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
 	0x07, 0x08, 0x68, 0x49, 0x2a, 0x0b, 0x6b
 };
-static uint8_t B1918[] =
+static const uint8_t B1918[] =
 {
 	0x00, 0x70, 0x51, 0x32, 0x13,
 	0x73, 0x54, 0x35, 0x06
 };
-static uint8_t B1927[] =
+static const uint8_t B1927[] =
 {
 	0x00, 0x50, 0x31, 0x12, 0x72,
 	0x53, 0x34, 0x15, 0x06
 };
-static uint8_t B1936[] =
+static const uint8_t B1936[] =
 {
 	0x00, 0x60, 0x41, 0x22, 0x03, 0x73, 0x64,
 	0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x6b
 };
-static uint8_t B1950[] =
+static const uint8_t B1950[] =
 {
 	0x00, 0x60, 0x41, 0x22, 0x03, 0x53, 0x24,
 	0x64, 0x25, 0x65, 0x26, 0x66, 0x27, 0x67
 };
-static uint8_t B1964[] =
+static const uint8_t B1964[] =
 {
 	0x00, 0x81, 0x61, 0xa2, 0x42,
 	0x52, 0x52, 0x52, 0x52
 };
-static uint8_t B1973[] =
+static const uint8_t B1973[] =
 {
 	0x00, 0x41, 0x72, 0x14, 0x35,
 	0x56, 0x77, 0x19, 0x3a, 0x5b
 };
-static uint8_t B1983[] =
+static const uint8_t B1983[] =
 {
 	0x00, 0x21, 0x42, 0x63, 0x05,
 	0x26, 0x47, 0x68, 0x1a, 0x5b
 };
-static uint8_t B1993[] =
+static const uint8_t B1993[] =
 {
 	0x64, 0x14, 0x43, 0x72, 0x22, 0x51,
 	0x01, 0x40, 0x20, 0x10, 0x00, 0x00
 };
-static uint8_t B2005[] =
+static const uint8_t B2005[] =
 {
 	0x05, 0x05, 0x05, 0x15, 0x25,
 	0x45, 0xe5, 0x00, 0x00
 };
-static uint8_t B2014[] =
+static const uint8_t B2014[] =
 {
 	0x22, 0x12, 0xf1, 0x51, 0x31,
 	0x11, 0x60, 0x30, 0x00
 };
-static uint8_t B2023[] =
+static const uint8_t B2023[] =
 {
 	0x00, 0x50, 0x31, 0x22, 0x23,
 	0x34, 0x55, 0x76, 0x18
 };
-static uint8_t B2032[] =
+static const uint8_t B2032[] =
 {
 	0x00, 0x21, 0x42, 0x63, 0x05,
 	0x26, 0x47, 0x68, 0x79, 0x7a
 };
-static uint8_t B2042[] =
+static const uint8_t B2042[] =
 {
 	0x52, 0x71, 0x21, 0x60, 0x30,
 	0x10, 0x00, 0x00, 0x00
 };
 // 20/08/1998 - following four arrays form the animating section of the DrawBridge
 // The original Amiga StuntCarRacer data for these (large spikes) has been changed to a
-// set of data from the MoveDrawBridge function (height of 15), to prevent some of
+// set of data from the scr_move_draw_bridge function (height of 15), to prevent some of
 // the road surfaces being made black when this is not required.
-static uint8_t W2051[] =
+static const uint8_t W2051[] =
 {
 	0x00, 0x00, 0x02, 0x60, 0x04, 0xc0,
 	0x07, 0x20, 0x09, 0x80, 0x0b, 0xe0,
 	0x0e, 0x40, 0x10, 0xa0, 0x13, 0x00
 };
-static uint8_t W2069[] =
+static const uint8_t W2069[] =
 {
 	0x13, 0x00, 0x15, 0x60, 0x17, 0xc0,
 	0x1a, 0x20, 0x1c, 0x80, 0x1e, 0xe0,
 	0x21, 0x40, 0x23, 0xa0, 0x00, 0x00
 };
-static uint8_t W2087[] =
+static const uint8_t W2087[] =
 {
 	0x00, 0x00, 0x23, 0xa0, 0x21, 0x40,
 	0x1e, 0xe0, 0x1c, 0x80, 0x1a, 0x20,
 	0x17, 0xc0, 0x15, 0x60, 0x13, 0x00
 };
-static uint8_t W2105[] =
+static const uint8_t W2105[] =
 {
 	0x13, 0x00, 0x10, 0xa0, 0x0e, 0x40,
 	0x0b, 0xe0, 0x09, 0x80, 0x07, 0x20,
 	0x04, 0xc0, 0x02, 0x60, 0x00, 0x00
 };
-static uint8_t B2123[] =
+static const uint8_t B2123[] =
 {
 	0x63, 0x43, 0xa3, 0xf2, 0x42,
 	0x02, 0x41, 0x01, 0x40
 };
-static uint8_t B2132[] =
+static const uint8_t B2132[] =
 {
 	0x28, 0x47, 0x66, 0x06, 0x25, 0x44,
 	0x63, 0x03, 0x22, 0x41, 0x60, 0x00
 };
-static uint8_t B2144[] =
+static const uint8_t B2144[] =
 {
 	0x14, 0x73, 0x43, 0x03, 0x42,
 	0x02, 0x41, 0x01, 0x40, 0x00
 };
-static uint8_t B2154[] =
+static const uint8_t B2154[] =
 {
 	0x74, 0x14, 0x43, 0x03, 0x42,
 	0x02, 0x41, 0x01, 0x40, 0x00
 };
-static uint8_t B2164[] =
+static const uint8_t B2164[] =
 {
 	0x14, 0x53, 0x13, 0x52, 0x12,
 	0x51, 0x11, 0x50, 0xa0, 0x80
 };
-static uint8_t B2174[] =
+static const uint8_t B2174[] =
 {
 	0x74, 0x34, 0x73, 0x33, 0x72,
 	0x32, 0x71, 0x31, 0xe0, 0x80
 };
-static uint8_t B2184[] =
+static const uint8_t B2184[] =
 {
 	0x23, 0x62, 0x22, 0x61, 0x21,
 	0x70, 0x40, 0x20, 0x00
 };
-static uint8_t B2193[] =
+static const uint8_t B2193[] =
 {
 	0x42, 0x42, 0x52, 0x72, 0x13,
 	0x43, 0xf3, 0x80, 0x00
 };
-static uint8_t B2202[] =
+static const uint8_t B2202[] =
 {
 	0x00, 0x00, 0x00, 0x80, 0x85,
 	0x05, 0x05, 0x05, 0x05
 };
-static uint8_t B2211[] =
+static const uint8_t B2211[] =
 {
 	0x0c, 0x59, 0x47, 0x55, 0x04,
 	0x52, 0x41, 0x50, 0x00
 };
-static uint8_t B2220[] =
+static const uint8_t B2220[] =
 {
 	0x00, 0x10, 0x30, 0x50, 0xe0,
 	0x50, 0x30, 0x10, 0x00
 };
-static uint8_t B2229[] =
+static const uint8_t B2229[] =
 {
 	0x00, 0x00, 0x00, 0x00, 0x80,
 	0x00, 0x00, 0x00, 0x00
 };
-static uint8_t B2238[] =
+static const uint8_t B2238[] =
 {
 	0x04, 0x04, 0x04, 0x04, 0x04, 0x04,
 	0x73, 0xe3, 0x33, 0x52, 0x41, 0x00
 };
-static uint8_t B2250[] =
+static const uint8_t B2250[] =
 {
 	0x44, 0x04, 0x43, 0x03, 0x42,
 	0x02, 0x41, 0x01, 0x40, 0x00
 };
-static uint8_t B2260[] =
+static const uint8_t B2260[] =
 {
 	0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
 	0x31, 0xa1, 0x01, 0xe0, 0x30, 0x00
 };
-static uint8_t W2272[] =
+static const uint8_t W2272[] =
 {
 	0x18, 0xc0, 0x16, 0x80, 0x14, 0x40,
 	0x12, 0x00, 0x0f, 0xc0, 0x0d, 0x80,
 	0x0b, 0x40, 0x09, 0x00, 0x06, 0xc0,
 	0x04, 0x80, 0x02, 0x40, 0x00, 0x00
 };
-static uint8_t B2296[] =
+static const uint8_t B2296[] =
 {
 	0x7e, 0x4c, 0x1a, 0x08, 0x16, 0x44,
 	0x13, 0x02, 0x11, 0x40, 0x10, 0x00
 };
-static uint8_t B2308[] =
+static const uint8_t B2308[] =
 {
 	0x60, 0x30, 0x10, 0x00, 0x00,
 	0x10, 0x30, 0x60, 0x21
 };
-static uint8_t W2317[] =
+static const uint8_t W2317[] =
 {
 	0x13, 0x00, 0x10, 0xa0, 0x0e, 0x40,
 	0x0b, 0xe0, 0x09, 0x80, 0x07, 0x20,
 	0x04, 0xc0, 0x02, 0x60, 0x00, 0x00
 };
-static uint8_t B2335[] =
+static const uint8_t B2335[] =
 {
 	0x00, 0xe8, 0x18, 0x47, 0x76,
 	0x26, 0x55, 0x05, 0x34
 };
-static uint8_t B2344[] =
+static const uint8_t B2344[] =
 {
 	0x00, 0x00, 0x00, 0x10, 0x30,
 	0x60, 0x21, 0x71, 0x42
 };
-static uint8_t B2353[] =
+static const uint8_t B2353[] =
 {
 	0x00, 0x21, 0x42, 0x63, 0x05,
 	0x26, 0x47, 0x68, 0x0a
 };
-static uint8_t B2362[] =
+static const uint8_t B2362[] =
 {
 	0x00, 0x60, 0x31, 0x71, 0x32,
 	0x72, 0x33, 0x73, 0x34, 0x74
 };
-static uint8_t B2372[] =
+static const uint8_t B2372[] =
 {
 	0x00, 0x20, 0x50, 0x11, 0x51,
 	0x12, 0x52, 0x13, 0x53, 0x14
 };
-static uint8_t B2382[] =
+static const uint8_t B2382[] =
 {
 	0x00, 0x40, 0x01, 0x41, 0x02,
 	0x42, 0x03, 0x43, 0x94, 0xf4
 };
-static uint8_t B2392[] =
+static const uint8_t B2392[] =
 {
 	0x00, 0x40, 0x01, 0x41, 0x02,
 	0x42, 0x03, 0x43, 0xf3, 0x94
 };
 
-static constexpr int32_t NUM_AMIGA_PIECE_Y = 128;
-static constexpr int32_t MAX_Y_COORDS_PER_PIECE = MAX_SEGMENTS_PER_PIECE + 1;
-
-static struct AMIGA_PIECE_Y
+enum
 {
-	uint8_t* amigaY;
+	NUM_AMIGA_PIECE_Y = 128,
+	MAX_Y_COORDS_PER_PIECE = MAX_SEGMENTS_PER_PIECE + 1
+};
+
+static const struct AMIGA_PIECE_Y
+{
+	const uint8_t* amigaY;
 	int32_t words; /* true/false - indicating whether or not co-ords are word sized */
 	int32_t size;
 } Amiga_Piece_Y[NUM_AMIGA_PIECE_Y] =
@@ -768,7 +773,7 @@ static struct AMIGA_PIECE_Y
 	{B1871, false, sizeof(B1871)},
 	{W1880, true, sizeof(W1880)},
 	{B1904, false, sizeof(B1904)},
-	{nullptr, false, 0},
+	{NULL, false, 0},
 	{B1918, false, sizeof(B1918)},
 	{B1927, false, sizeof(B1927)},
 	{B1936, false, sizeof(B1936)},
@@ -807,10 +812,10 @@ static struct AMIGA_PIECE_Y
 	{W2317, true, sizeof(W2317)},
 	{B2335, false, sizeof(B2335)},
 	{B2344, false, sizeof(B2344)},
-	{nullptr, false, 0},
-	{nullptr, false, 0},
+	{NULL, false, 0},
+	{NULL, false, 0},
 	{B2353, false, sizeof(B2353)},
-	{nullptr, false, 0},
+	{NULL, false, 0},
 	{B2362, false, sizeof(B2362)},
 	{B2372, false, sizeof(B2372)},
 	{B2382, false, sizeof(B2382)},
@@ -824,7 +829,7 @@ static struct AMIGA_PIECE_Y
 
 // clang-format off
 // Straight 8-segment
-static uint8_t Amiga_Piece0_XZ[9 * 8] =
+static const uint8_t Amiga_Piece0_XZ[9 * 8] =
 {
 	0x40, 0x03, 0x00, 0x00, 0xc0, 0x04, 0x00, 0x00,
 	0x40, 0x03, 0x00, 0x01, 0xc0, 0x04, 0x00, 0x01,
@@ -838,7 +843,7 @@ static uint8_t Amiga_Piece0_XZ[9 * 8] =
 };
 
 // Curve right 8-segment
-static uint8_t Amiga_Piece1_XZ[9 * 8] =
+static const uint8_t Amiga_Piece1_XZ[9 * 8] =
 {
 	0x40, 0x03, 0x00, 0x00, 0xc0, 0x04, 0x00, 0x00,
 	0x4c, 0x03, 0x05, 0x01, 0xca, 0x04, 0xdf, 0x00,
@@ -852,7 +857,7 @@ static uint8_t Amiga_Piece1_XZ[9 * 8] =
 };
 
 // Curve left 8-segment
-static uint8_t Amiga_Piece3_XZ[9 * 8] =
+static const uint8_t Amiga_Piece3_XZ[9 * 8] =
 {
 	0x3f, 0x03, 0x00, 0x00, 0xbf, 0x04, 0x00, 0x00,
 	0x35, 0x03, 0xdf, 0x00, 0xb3, 0x04, 0x05, 0x01,
@@ -866,7 +871,7 @@ static uint8_t Amiga_Piece3_XZ[9 * 8] =
 };
 
 // Diagonal straight 13-segment
-static uint8_t Amiga_Piece4_XZ[14 * 8] =
+static const uint8_t Amiga_Piece4_XZ[14 * 8] =
 {
 	0x78, 0xff, 0x87, 0x00, 0x87, 0x00, 0x78, 0xff,
 	0x2c, 0x00, 0x3c, 0x01, 0x3c, 0x01, 0x2c, 0x00,
@@ -885,7 +890,7 @@ static uint8_t Amiga_Piece4_XZ[14 * 8] =
 };
 
 // Curve right 9-segment
-static uint8_t Amiga_Piece6_XZ[10 * 8] =
+static const uint8_t Amiga_Piece6_XZ[10 * 8] =
 {
 	0x40, 0x03, 0x00, 0x00, 0xc0, 0x04, 0x00, 0x00,
 	0x4c, 0x03, 0x1c, 0x01, 0xca, 0x04, 0xfb, 0x00,
@@ -900,7 +905,7 @@ static uint8_t Amiga_Piece6_XZ[10 * 8] =
 };
 
 // Curve left 9-segment
-static uint8_t Amiga_Piece7_XZ[10 * 8] =
+static const uint8_t Amiga_Piece7_XZ[10 * 8] =
 {
 	0x40, 0x03, 0x00, 0x00, 0xc0, 0x04, 0x00, 0x00,
 	0x35, 0x03, 0xfb, 0x00, 0xb3, 0x04, 0x1c, 0x01,
@@ -915,7 +920,7 @@ static uint8_t Amiga_Piece7_XZ[10 * 8] =
 };
 
 // Diagonal straight 11-segment
-static uint8_t Amiga_Piece10_XZ[12 * 8] =
+static const uint8_t Amiga_Piece10_XZ[12 * 8] =
 {
 	0x78, 0xff, 0x87, 0x00, 0x87, 0x00, 0x78, 0xff,
 	0x32, 0x00, 0x41, 0x01, 0x41, 0x01, 0x32, 0x00,
@@ -933,38 +938,38 @@ static uint8_t Amiga_Piece10_XZ[12 * 8] =
 // clang-format on
 
 // piece XZs after conversion from Amiga
-static COORD_XZ Piece0_XZ[9 * 2];
-static COORD_XZ Piece1_XZ[9 * 2];
-static COORD_XZ Piece3_XZ[9 * 2];
-static COORD_XZ Piece4_XZ[14 * 2];
-static COORD_XZ Piece6_XZ[10 * 2];
-static COORD_XZ Piece7_XZ[10 * 2];
-static COORD_XZ Piece10_XZ[12 * 2];
+static scr_coord_xz Piece0_XZ[9 * 2];
+static scr_coord_xz Piece1_XZ[9 * 2];
+static scr_coord_xz Piece3_XZ[9 * 2];
+static scr_coord_xz Piece4_XZ[14 * 2];
+static scr_coord_xz Piece6_XZ[10 * 2];
+static scr_coord_xz Piece7_XZ[10 * 2];
+static scr_coord_xz Piece10_XZ[12 * 2];
 
 // only 0,1,3,4,6,7,10 used below
 // clang-format off
-static struct PIECE_TEMPLATE
+static const struct PIECE_TEMPLATE
 {
-	int32_t numSegments;
+	int32_t num_segments;
 	// could eventually get rid of next value and just use type
-	int32_t curveToLeft; // true/false
+	int32_t curve_to_left; // true/false
 	int32_t type; // near.section.byte1 - 0x00 STRAIGHT, 0x40 DIAGONAL (45 degrees)
 	//						0x80 CURVE RIGHT, 0Xc0 CURVE LEFT
-	int32_t lengthReduction;
-	int32_t steeringAmount;
-	COORD_XZ* pieceXZ;
+	int32_t length_reduction;
+	int32_t steering_amount;
+	const scr_coord_xz* pieceXZ;
 } Piece_Templates[11] =
 {
 	{8, false, 0x00, 128, 0x20, Piece0_XZ},
 	{8, false, 0x80, 135, 0x3e, Piece1_XZ},
-	{0, false, 0x00, 0, 0x00, nullptr},
+	{0, false, 0x00, 0, 0x00, NULL},
 	{8, true, 0xc0, 135, 0x3e, Piece3_XZ},
 	{13, false, 0x40, 128, 0x20, Piece4_XZ},
-	{0, false, 0x00, 0, 0x00, nullptr},
+	{0, false, 0x00, 0, 0x00, NULL},
 	{9, false, 0x80, 122, 0x32, Piece6_XZ},
 	{9, true, 0xc0, 122, 0x32, Piece7_XZ},
-	{0, false, 0x00, 0, 0x00, nullptr},
-	{0, false, 0x00, 0, 0x00, nullptr},
+	{0, false, 0x00, 0, 0x00, NULL},
+	{0, false, 0x00, 0, 0x00, NULL},
 	{11, false, 0x40, 124, 0x20, Piece10_XZ}
 };
 // clang-format on
@@ -972,7 +977,7 @@ static struct PIECE_TEMPLATE
 // piece Ys after conversion from Amiga
 // (could allocate memory individually, as some have less than MAX_Y_COORDS_PER_PIECE,
 //  but this wouldn't save much memory and would have to free it before exit)
-static COORD_Y Piece_Y[NUM_AMIGA_PIECE_Y][MAX_Y_COORDS_PER_PIECE];
+static scr_coord_y Piece_Y[NUM_AMIGA_PIECE_Y][MAX_Y_COORDS_PER_PIECE];
 
 // ---------------------------------------------------------------------------
 // Forward declarations
@@ -980,108 +985,121 @@ static COORD_Y Piece_Y[NUM_AMIGA_PIECE_Y][MAX_Y_COORDS_PER_PIECE];
 
 static void ConvertAmigaPieceData(void);
 
-static COORD_XZ GetRotatedPieceXZ(COORD_XZ coord, int32_t roughAngle);
+static scr_coord_xz GetRotatedPieceXZ(scr_coord_xz coord, int32_t roughAngle);
 
-static void ConvertAmigaPieceXZ(const uint8_t* amiga, COORD_XZ* dest, int32_t size);
+static void ConvertAmigaPieceXZ(const uint8_t* amiga, scr_coord_xz* dest, int32_t size);
 
-static void ConvertAmigaPieceY(const AMIGA_PIECE_Y* amiga, COORD_Y* dest);
+static void ConvertAmigaPieceY(const struct AMIGA_PIECE_Y* amiga, scr_coord_y* dest);
 
-static void UpdateDrawBridgeYCoords(const TrackState& t, int32_t piece, int32_t firstCoord, int32_t lastCoord,
+static void UpdateDrawBridgeYCoords(scr_track* t, int32_t piece, int32_t firstCoord, int32_t lastCoord,
                                     int32_t firstYIndex, int32_t direction);
 
-static int32_t ReadAmigaTrackData(TrackState& t, int32_t track);
+static bool AmigaTrackDataValid(int32_t track);
+
+static void ReadAmigaTrackData(scr_track* t, int32_t track);
 
 // ---------------------------------------------------------------------------
 // Track conversion (Amiga data -> PC format)
 // ---------------------------------------------------------------------------
 
-wchar_t* GetTrackName(const int32_t track)
+const char* scr_track_name(const int32_t track)
 {
 	// clang-format off
-	static wchar_t trackNames[][32] =
+	static const char* const trackNames[NUM_TRACKS] =
 	{
-		L"Little Ramp",
-		L"Stepping Stones",
-		L"Hump Back",
-		L"Big Ramp",
-		L"Ski Jump",
-		L"Draw Bridge",
-		L"High Jump",
-		L"Roller Coaster"
+		"Little Ramp",
+		"Stepping Stones",
+		"Hump Back",
+		"Big Ramp",
+		"Ski Jump",
+		"Draw Bridge",
+		"High Jump",
+		"Roller Coaster"
 	};
 	// clang-format on
 
 	return trackNames[track];
 }
 
-char GetPieceAngleAndTemplate(const int32_t piece)
+uint8_t scr_piece_angle_and_template(const int32_t piece)
 {
 	return Piece_Angle_And_Template[piece];
 }
 
-int32_t ConvertAmigaTrack(TrackState& t, const int32_t track)
+// The templates are converted from the Amiga's data once, the first time a track is.
+static bool s_templatesConverted = false;
+
+bool scr_convert_track(scr_track* t, const int32_t track)
 {
-	static int32_t first_time = true;
-
-	if (first_time)
+	// A track that cannot be read leaves the track converted before it as it was.
+	if (!AmigaTrackDataValid(track))
 	{
-		ConvertAmigaPieceData();
-		first_time = false;
-	}
-
-	if (t.TrackID != NO_TRACK) FreeTrackData(t);
-
-	// set the required track
-	if (!ReadAmigaTrackData(t, track))
-	{
-		t.TrackID = NO_TRACK;
 		return false;
 	}
 
+	if (!s_templatesConverted)
+	{
+		ConvertAmigaPieceData();
+		s_templatesConverted = true;
+	}
+
+	if (t->track_id != NO_TRACK)
+	{
+		scr_free_track(t);
+	}
+
+	// set the required track
+	ReadAmigaTrackData(t, track);
+
 	// store track ID
-	t.TrackID = track;
+	t->track_id = track;
 
 	// clear the Track Map
 	for (int32_t x = 0; x < NUM_TRACK_CUBES; x++)
-		for (int32_t z = 0; z < NUM_TRACK_CUBES; z++) t.Track_Map[x][z] = -1;
+	{
+		for (int32_t z = 0; z < NUM_TRACK_CUBES; z++)
+		{
+			t->map[x][z] = -1;
+		}
+	}
 
 	// convert each piece of track in turn
 	int32_t firstSegment = 0;
-	for (int32_t piece = 0; piece < t.NumTrackPieces; piece++)
+	for (int32_t piece = 0; piece < t->num_pieces; piece++)
 	{
 		// store x,y,z of piece's cube
-		const char c = Piece_X_Z_Position[piece];
-		const int32_t x = static_cast<int32_t>(c) & 0x0f;
-		const int32_t z = (static_cast<int32_t>(c) & 0xf0) >> 4;
-		t.Track[piece].x = x;
-		t.Track[piece].y = 0;
-		t.Track[piece].z = z;
+		const uint8_t c = Piece_X_Z_Position[piece];
+		const int32_t x = (int32_t)(c) & 0x0f;
+		const int32_t z = ((int32_t)(c) & 0xf0) >> 4;
+		t->pieces[piece].x = x;
+		t->pieces[piece].y = 0;
+		t->pieces[piece].z = z;
 
 		// record piece within Track Map
-		t.Track_Map[x][z] = piece;
+		t->map[x][z] = piece;
 
 		// get piece template information
-		const char tc = Piece_Angle_And_Template[piece];
-		const int32_t templateNum = static_cast<int32_t>(tc) & 0x0f;
-		const int32_t roughAngle = static_cast<int32_t>(tc) & 0xc0;
-		const int32_t reverseOrder = static_cast<int32_t>(tc) & 0x10;
+		const uint8_t tc = Piece_Angle_And_Template[piece];
+		const int32_t templateNum = (int32_t)(tc) & 0x0f;
+		const int32_t roughAngle = (int32_t)(tc) & 0xc0;
+		const int32_t reverseOrder = (int32_t)(tc) & 0x10;
 
-		t.Track[piece].roughPieceAngle = roughAngle * MAX_ANGLE / 0x100;
-		t.Track[piece].oppositeDirection = reverseOrder != 0;
-		t.Track[piece].curveToLeft = Piece_Templates[templateNum].curveToLeft;
-		t.Track[piece].type = Piece_Templates[templateNum].type;
-		t.Track[piece].lengthReduction = Piece_Templates[templateNum].lengthReduction;
-		t.Track[piece].steeringAmount = Piece_Templates[templateNum].steeringAmount;
+		t->pieces[piece].rough_piece_angle = roughAngle * MAX_ANGLE / 0x100;
+		t->pieces[piece].opposite_direction = reverseOrder != 0;
+		t->pieces[piece].curve_to_left = Piece_Templates[templateNum].curve_to_left;
+		t->pieces[piece].type = Piece_Templates[templateNum].type;
+		t->pieces[piece].length_reduction = Piece_Templates[templateNum].length_reduction;
+		t->pieces[piece].steering_amount = Piece_Templates[templateNum].steering_amount;
 
 		// store number of segments
-		const int32_t numSegments = Piece_Templates[templateNum].numSegments;
+		const int32_t numSegments = Piece_Templates[templateNum].num_segments;
 
-		t.Track[piece].numSegments = numSegments;
-		t.Track[piece].firstSegment = firstSegment;
+		t->pieces[piece].num_segments = numSegments;
+		t->pieces[piece].first_segment = firstSegment;
 		firstSegment += numSegments;
 
 		// store initial road lines colour
-		t.Track[piece].initialColour = (static_cast<int32_t>(Right_Y_Coordinate_ID[piece]) & 0x80) >> 7;
+		t->pieces[piece].initial_colour = ((int32_t)(Right_Y_Coordinate_ID[piece]) & 0x80) >> 7;
 
 		// decide road/side surface colours
 		uint8_t roadColour, sidesColour;
@@ -1096,18 +1114,7 @@ int32_t ConvertAmigaTrack(TrackState& t, const int32_t track)
 			sidesColour = SCR_BASE_COLOUR + 15;
 		}
 
-		// allocate memory for unrotated co-ordinates
-		const int32_t size = sizeof(COORD_3D) * (numSegments + 1) * 4;
-		t.Track[piece].coords = static_cast<COORD_3D*>(malloc(size));
-		t.Track[piece].coordsSize = size;
-		if (t.Track[piece].coords == nullptr)
-		{
-			FreeTrackData(t);
-			t.TrackID = NO_TRACK;
-			return false;
-		}
-
-		const COORD_XZ* pieceXZ = Piece_Templates[templateNum].pieceXZ;
+		const scr_coord_xz* pieceXZ = Piece_Templates[templateNum].pieceXZ;
 
 		// store piece x,z using template
 		const int32_t numCoords = numSegments + 1;
@@ -1126,30 +1133,30 @@ int32_t ConvertAmigaTrack(TrackState& t, const int32_t track)
 
 		for (int32_t i = 0; i < numCoords; i++)
 		{
-			auto rotated = GetRotatedPieceXZ(pieceXZ[j], roughAngle);
+			scr_coord_xz rotated = GetRotatedPieceXZ(pieceXZ[j], roughAngle);
 			double rx = rotated.x * PC_FACTOR;
 			double rz = rotated.z * PC_FACTOR;
 
-			t.Track[piece].coords[(i * 4)].x = rx;
-			t.Track[piece].coords[(i * 4)].z = rz;
-			t.Track[piece].coords[i * 4 + 2].x = rx;
-			t.Track[piece].coords[i * 4 + 2].z = rz;
+			t->pieces[piece].coords[(i * 4)].x = rx;
+			t->pieces[piece].coords[(i * 4)].z = rz;
+			t->pieces[piece].coords[i * 4 + 2].x = rx;
+			t->pieces[piece].coords[i * 4 + 2].z = rz;
 			j += step;
 
 			rotated = GetRotatedPieceXZ(pieceXZ[j], roughAngle);
 			rx = rotated.x * PC_FACTOR;
 			rz = rotated.z * PC_FACTOR;
 
-			t.Track[piece].coords[i * 4 + 1].x = rx;
-			t.Track[piece].coords[i * 4 + 1].z = rz;
-			t.Track[piece].coords[i * 4 + 3].x = rx;
-			t.Track[piece].coords[i * 4 + 3].z = rz;
+			t->pieces[piece].coords[i * 4 + 1].x = rx;
+			t->pieces[piece].coords[i * 4 + 1].z = rz;
+			t->pieces[piece].coords[i * 4 + 3].x = rx;
+			t->pieces[piece].coords[i * 4 + 3].z = rz;
 			j += step;
 		}
 
 		// store piece y using IDs and overall shifts
-		const int32_t leftID = static_cast<int32_t>(Left_Y_Coordinate_ID[piece]) & 0x7f;
-		const int32_t rightID = static_cast<int32_t>(Right_Y_Coordinate_ID[piece]) & 0x7f;
+		const int32_t leftID = (int32_t)(Left_Y_Coordinate_ID[piece]) & 0x7f;
+		const int32_t rightID = (int32_t)(Right_Y_Coordinate_ID[piece]) & 0x7f;
 		const int32_t leftOverallShift = Left_Overall_Y_Shift[piece];
 		const int32_t rightOverallShift = Right_Overall_Y_Shift[piece];
 
@@ -1157,128 +1164,132 @@ int32_t ConvertAmigaTrack(TrackState& t, const int32_t track)
 		{
 			// top left y
 			double y = Piece_Y[leftID][i].y + leftOverallShift;
-			t.Track[piece].coords[(i * 4)].y = y * PC_FACTOR;
+			t->pieces[piece].coords[(i * 4)].y = y * PC_FACTOR;
 
 			// bottom left y
-			t.Track[piece].coords[i * 4 + 2].y = TRACK_BOTTOM_Y;
+			t->pieces[piece].coords[i * 4 + 2].y = TRACK_BOTTOM_Y;
 
 			// top right y
 			y = Piece_Y[rightID][i].y + rightOverallShift;
-			t.Track[piece].coords[i * 4 + 1].y = y * PC_FACTOR;
+			t->pieces[piece].coords[i * 4 + 1].y = y * PC_FACTOR;
 
 			// bottom right y
-			t.Track[piece].coords[i * 4 + 3].y = TRACK_BOTTOM_Y;
+			t->pieces[piece].coords[i * 4 + 3].y = TRACK_BOTTOM_Y;
 		}
 
 		// set road/side surface colours
-		t.Track[piece].sidesColour = sidesColour;
+		t->pieces[piece].sides_colour = sidesColour;
 
 		for (int32_t i = 0; i < numSegments; i++)
 		{
-			const double y1 = t.Track[piece].coords[(i * 4)].y - t.Track[piece].coords[(i + 1) * 4].y;
-			const double y2 = t.Track[piece].coords[i * 4 + 1].y - t.Track[piece].coords[(i + 1) * 4 + 1].y;
-			const double y = std::abs(y1) > std::abs(y2) ? y1 : y2;
+			const double y1 = t->pieces[piece].coords[(i * 4)].y - t->pieces[piece].coords[(i + 1) * 4].y;
+			const double y2 = t->pieces[piece].coords[i * 4 + 1].y - t->pieces[piece].coords[(i + 1) * 4 + 1].y;
+			const double y = fabs(y1) > fabs(y2) ? y1 : y2;
 
-			if (std::abs(y) >= 640 * PC_FACTOR) t.Track[piece].roadColour[i] = SCR_BASE_COLOUR + 0;
-			else t.Track[piece].roadColour[i] = roadColour;
+			if (fabs(y) >= 640 * PC_FACTOR)
+			{
+				t->pieces[piece].road_colour[i] = SCR_BASE_COLOUR + 0;
+			}
+			else
+			{
+				t->pieces[piece].road_colour[i] = roadColour;
+			}
 		}
 	}
-	t.NumTrackSegments = firstSegment;
+	t->num_segments = firstSegment;
 
 	// ensure pieces join up perfectly by copying start co-ordinates of
 	// current piece to end co-ordinates of previous piece
-	for (int32_t piece = 0; piece < t.NumTrackPieces; piece++)
+	for (int32_t piece = 0; piece < t->num_pieces; piece++)
 	{
-		const int32_t lastPiece = piece > 0 ? piece - 1 : t.NumTrackPieces - 1;
+		const int32_t lastPiece = piece > 0 ? piece - 1 : t->num_pieces - 1;
 
 		// Pieces are in different cubes; account for cube position difference
-		// (in render-space world units, matching the COORD_3D coords).
-		const double cubeX = t.Track[piece].x * WORLD_CUBE_SIZE;
-		const double cubeY = t.Track[piece].y * WORLD_CUBE_SIZE;
-		const double cubeZ = t.Track[piece].z * WORLD_CUBE_SIZE;
-		const double lastCubeX = t.Track[lastPiece].x * WORLD_CUBE_SIZE;
-		const double lastCubeY = t.Track[lastPiece].y * WORLD_CUBE_SIZE;
-		const double lastCubeZ = t.Track[lastPiece].z * WORLD_CUBE_SIZE;
+		// (in render-space world units, matching the scr_coord3 coords).
+		const double cubeX = t->pieces[piece].x * WORLD_CUBE_SIZE;
+		const double cubeY = t->pieces[piece].y * WORLD_CUBE_SIZE;
+		const double cubeZ = t->pieces[piece].z * WORLD_CUBE_SIZE;
+		const double lastCubeX = t->pieces[lastPiece].x * WORLD_CUBE_SIZE;
+		const double lastCubeY = t->pieces[lastPiece].y * WORLD_CUBE_SIZE;
+		const double lastCubeZ = t->pieces[lastPiece].z * WORLD_CUBE_SIZE;
 
-		int32_t j = t.Track[lastPiece].numSegments * 4;
+		int32_t j = t->pieces[lastPiece].num_segments * 4;
 		for (int32_t i = 0; i < 4; i++, j++)
 		{
-			t.Track[lastPiece].coords[j].x = t.Track[piece].coords[i].x + cubeX - lastCubeX;
-			t.Track[lastPiece].coords[j].y = t.Track[piece].coords[i].y + cubeY - lastCubeY;
-			t.Track[lastPiece].coords[j].z = t.Track[piece].coords[i].z + cubeZ - lastCubeZ;
+			t->pieces[lastPiece].coords[j].x = t->pieces[piece].coords[i].x + cubeX - lastCubeX;
+			t->pieces[lastPiece].coords[j].y = t->pieces[piece].coords[i].y + cubeY - lastCubeY;
+			t->pieces[lastPiece].coords[j].z = t->pieces[piece].coords[i].z + cubeZ - lastCubeZ;
 		}
 	}
 
 	return true;
 }
 
-static COORD_XZ GetRotatedPieceXZ(const COORD_XZ coord, const int32_t roughAngle)
+static scr_coord_xz GetRotatedPieceXZ(const scr_coord_xz coord, const int32_t roughAngle)
 {
 	switch (roughAngle)
 	{
 	case 0x00: // 0 degrees
-		return {coord.x, coord.z};
+		return (scr_coord_xz){coord.x, coord.z};
 
 	case 0x40: // 90 degrees clockwise
-		return {coord.z, 0x800 - coord.x};
+		return (scr_coord_xz){coord.z, 0x800 - coord.x};
 
 	case 0x80: // 180 degrees
-		return {0x800 - coord.x, 0x800 - coord.z};
+		return (scr_coord_xz){0x800 - coord.x, 0x800 - coord.z};
 
 	case 0xc0: // 270 degrees clockwise
-		return {0x800 - coord.z, coord.x};
+		return (scr_coord_xz){0x800 - coord.z, coord.x};
 
-	default: return {coord.x, coord.z};
+	default: return (scr_coord_xz){coord.x, coord.z};
 	}
 }
 
-void FreeTrackData(TrackState& t)
+void scr_free_track(scr_track* t)
 {
-	for (int32_t piece = 0; piece < t.NumTrackPieces; piece++)
-	{
-		free(t.Track[piece].coords);
-		t.Track[piece].coords = nullptr;
-		t.Track[piece].coordsSize = 0;
-	}
-	t.NumTrackPieces = 0;
-	t.NumTrackSegments = 0;
-	t.TrackID = NO_TRACK;
+	memset(t->pieces, 0, sizeof(t->pieces));
+	t->num_pieces = 0;
+	t->num_segments = 0;
+	t->track_id = NO_TRACK;
 }
 
 static void ConvertAmigaPieceData(void)
 {
 	// convert XZ data
-	ConvertAmigaPieceXZ(Amiga_Piece0_XZ, Piece0_XZ, sizeof(Piece0_XZ));
-	ConvertAmigaPieceXZ(Amiga_Piece1_XZ, Piece1_XZ, sizeof(Piece1_XZ));
-	ConvertAmigaPieceXZ(Amiga_Piece3_XZ, Piece3_XZ, sizeof(Piece3_XZ));
-	ConvertAmigaPieceXZ(Amiga_Piece4_XZ, Piece4_XZ, sizeof(Piece4_XZ));
-	ConvertAmigaPieceXZ(Amiga_Piece6_XZ, Piece6_XZ, sizeof(Piece6_XZ));
-	ConvertAmigaPieceXZ(Amiga_Piece7_XZ, Piece7_XZ, sizeof(Piece7_XZ));
-	ConvertAmigaPieceXZ(Amiga_Piece10_XZ, Piece10_XZ, sizeof(Piece10_XZ));
+	ConvertAmigaPieceXZ(Amiga_Piece0_XZ, Piece0_XZ, (int32_t)sizeof(Piece0_XZ));
+	ConvertAmigaPieceXZ(Amiga_Piece1_XZ, Piece1_XZ, (int32_t)sizeof(Piece1_XZ));
+	ConvertAmigaPieceXZ(Amiga_Piece3_XZ, Piece3_XZ, (int32_t)sizeof(Piece3_XZ));
+	ConvertAmigaPieceXZ(Amiga_Piece4_XZ, Piece4_XZ, (int32_t)sizeof(Piece4_XZ));
+	ConvertAmigaPieceXZ(Amiga_Piece6_XZ, Piece6_XZ, (int32_t)sizeof(Piece6_XZ));
+	ConvertAmigaPieceXZ(Amiga_Piece7_XZ, Piece7_XZ, (int32_t)sizeof(Piece7_XZ));
+	ConvertAmigaPieceXZ(Amiga_Piece10_XZ, Piece10_XZ, (int32_t)sizeof(Piece10_XZ));
 
 	// convert Y data
-	for (int32_t i = 0; i < NUM_AMIGA_PIECE_Y; i++) ConvertAmigaPieceY(&Amiga_Piece_Y[i], Piece_Y[i]);
+	for (int32_t i = 0; i < NUM_AMIGA_PIECE_Y; i++)
+	{
+		ConvertAmigaPieceY(&Amiga_Piece_Y[i], Piece_Y[i]);
+	}
 }
 
-static void ConvertAmigaPieceXZ(const uint8_t* amiga, COORD_XZ* dest, const int32_t size)
+static void ConvertAmigaPieceXZ(const uint8_t* amiga, scr_coord_xz* dest, const int32_t size)
 {
-	const int32_t number = size / sizeof(COORD_XZ);
+	const int32_t number = size / (int32_t)sizeof(scr_coord_xz);
 
 	for (int32_t i = 0; i < number; i++)
 	{
 		const uint8_t xlo = *amiga++;
 		const uint8_t xhi = *amiga++;
-		dest->x = static_cast<int16_t>(xhi << 8 | xlo);
+		dest->x = (int16_t)(xhi << 8 | xlo);
 
 		const uint8_t zlo = *amiga++;
 		const uint8_t zhi = *amiga++;
-		dest->z = static_cast<int16_t>(zhi << 8 | zlo);
+		dest->z = (int16_t)(zhi << 8 | zlo);
 
 		dest++;
 	}
 }
 
-static void ConvertAmigaPieceY(const AMIGA_PIECE_Y* amiga, COORD_Y* dest)
+static void ConvertAmigaPieceY(const struct AMIGA_PIECE_Y* amiga, scr_coord_y* dest)
 {
 	int32_t number = amiga->size;
 	const uint8_t* yptr = amiga->amigaY;
@@ -1290,7 +1301,7 @@ static void ConvertAmigaPieceY(const AMIGA_PIECE_Y* amiga, COORD_Y* dest)
 		{
 			const uint8_t high = *yptr++;
 			const uint8_t low = *yptr++;
-			dest->y = static_cast<int16_t>((high & 0x7f) << 8 | low);
+			dest->y = (int16_t)((high & 0x7f) << 8 | low);
 			dest++;
 		}
 	}
@@ -1311,11 +1322,14 @@ static void ConvertAmigaPieceY(const AMIGA_PIECE_Y* amiga, COORD_Y* dest)
 // Vertex / index buffer management for track & shadow rendering
 // ---------------------------------------------------------------------------
 
-static constexpr int32_t MAX_VERTICES_PER_TRACK = MAX_PIECES_PER_TRACK * MAX_SEGMENTS_PER_PIECE * 4 * 3;
-static constexpr int32_t MAX_INDICES_PER_TRACK = MAX_PIECES_PER_TRACK * MAX_SEGMENTS_PER_PIECE * 6 * 3;
-static constexpr int32_t MAX_VERTICES_PER_SHADOW = 2 * 3;
+enum
+{
+	MAX_VERTICES_PER_TRACK = MAX_PIECES_PER_TRACK * MAX_SEGMENTS_PER_PIECE * 4 * 3,
+	MAX_INDICES_PER_TRACK = MAX_PIECES_PER_TRACK * MAX_SEGMENTS_PER_PIECE * 6 * 3,
+	MAX_VERTICES_PER_SHADOW = 2 * 3,
+};
 
-using TrackFaceType = enum
+enum
 {
 	LEFT_SIDE = 0,
 	RIGHT_SIDE,
@@ -1323,43 +1337,42 @@ using TrackFaceType = enum
 	NUM_TRACK_FACES
 };
 
-static SceneVertex* pTrackVertices = nullptr;
-static uint32_t* pTrackIndices = nullptr;
-static SceneVertex* pShadowVertices = nullptr;
+static scr_vertex pTrackVertices[MAX_VERTICES_PER_TRACK];
+static uint32_t pTrackIndices[MAX_INDICES_PER_TRACK];
+static scr_vertex pShadowVertices[MAX_VERTICES_PER_SHADOW];
+/* Whether the track's vertices and indices hold the track. */
+static bool trackBuffersReady;
 static int32_t trackVertices, trackIndices, trackSegments;
 static int32_t numShadowVertices;
-static int32_t maxTrackVertices, maxTrackIndices, maxShadowVertices;
 static int32_t PieceFirstVertex[NUM_TRACK_FACES][MAX_PIECES_PER_TRACK];
 static int32_t PieceFirstIndex[NUM_TRACK_FACES][MAX_PIECES_PER_TRACK];
 static int32_t SegmentRoadTexture[MAX_PIECES_PER_TRACK * MAX_SEGMENTS_PER_PIECE];
 
-static void SetSegmentTextures(const TrackState& t)
+static void SetSegmentTextures(const scr_track* t)
 {
 	int32_t tt;
 
 	trackSegments = 0;
-	for (int32_t piece = 0; piece < t.NumTrackPieces; piece++)
+	for (int32_t piece = 0; piece < t->num_pieces; piece++)
 	{
-		const int32_t numSegments = t.Track[piece].numSegments;
-		int32_t rlc = t.Track[piece].initialColour; // get initial colour of road side lines
+		const int32_t numSegments = t->pieces[piece].num_segments;
+		int32_t rlc = t->pieces[piece].initial_colour; // get initial colour of road side lines
 
 		// loop through piece segments
 		for (int32_t s = 0; s < numSegments; s++)
 		{
-			const uint8_t roadColourIndex = t.Track[piece].roadColour[s];
-			if (piece == t.StartLinePiece && s == numSegments - 1)
+			const uint8_t roadColourIndex = t->pieces[piece].road_colour[s];
+			if (piece == t->start_line_piece && s == numSegments - 1)
 			{
 				tt = 5; // set colour to white for start line
 			}
 			else if (roadColourIndex == SCR_BASE_COLOUR + 1) // darker
 			{
-				if (rlc == 0) tt = 0;
-				else tt = 2;
+				tt = rlc == 0 ? 0 : 2;
 			}
 			else if (roadColourIndex == SCR_BASE_COLOUR + 2) // lighter
 			{
-				if (rlc == 0) tt = 1;
-				else tt = 3;
+				tt = rlc == 0 ? 1 : 3;
 			}
 			else // if (roadColourIndex == SCR_BASE_COLOUR)	// black
 			{
@@ -1373,14 +1386,14 @@ static void SetSegmentTextures(const TrackState& t)
 	}
 }
 
-static Vec3 GetPieceVertex(const TrackState& t, const int32_t piece, const double piece_x, const double piece_y,
-                           const double piece_z, const int32_t offset)
+static scr_v3 GetPieceVertex(const scr_track* t, const int32_t piece, const double piece_x, const double piece_y,
+                             const double piece_z, const int32_t offset)
 {
-	double x = t.Track[piece].coords[offset].x;
-	double y = t.Track[piece].coords[offset].y;
+	double x = t->pieces[piece].coords[offset].x;
+	double y = t->pieces[piece].coords[offset].y;
 	// y co-ordinates need to be divided by 4 for display
 	y = y / 4;
-	double z = t.Track[piece].coords[offset].z;
+	double z = t->pieces[piece].coords[offset].z;
 
 	x += piece_x;
 	y += piece_y;
@@ -1389,19 +1402,19 @@ static Vec3 GetPieceVertex(const TrackState& t, const int32_t piece, const doubl
 	// Adjacent pieces reconstruct a shared endpoint from different local cube
 	// coordinates. Canonicalize the world position so both sides of the join
 	// reach the rasterizer with bit-identical screen-space edges.
-	constexpr double vertexGrid = 1024.0;
-	x = std::round(x * vertexGrid) / vertexGrid;
-	y = std::round(y * vertexGrid) / vertexGrid;
-	z = std::round(z * vertexGrid) / vertexGrid;
+	static const double vertexGrid = 1024.0;
+	x = round(x * vertexGrid) / vertexGrid;
+	y = round(y * vertexGrid) / vertexGrid;
+	z = round(z * vertexGrid) / vertexGrid;
 
-	return Vec3(x, y, z);
+	return scr_v3_make(x, y, z);
 }
 
-static void StorePieceVertex(const TrackState& t, const int32_t piece, const double piece_x, const double piece_y,
-                             const double piece_z, const int32_t coordOffset, SceneVertex* pVertices,
+static void StorePieceVertex(const scr_track* t, const int32_t piece, const double piece_x, const double piece_y,
+                             const double piece_z, const int32_t coordOffset, scr_vertex* pVertices,
                              const uint32_t colour, const double tu, const double tv)
 {
-	const Vec3 v = GetPieceVertex(t, piece, piece_x, piece_y, piece_z, coordOffset);
+	const scr_v3 v = GetPieceVertex(t, piece, piece_x, piece_y, piece_z, coordOffset);
 	pVertices[trackVertices].pos = v;
 	pVertices[trackVertices].color = colour;
 	pVertices[trackVertices].tu = tu;
@@ -1409,46 +1422,49 @@ static void StorePieceVertex(const TrackState& t, const int32_t piece, const dou
 	++trackVertices;
 }
 
-static void StoreQuadIndices(uint32_t* pIndices, const int32_t baseVert, const int i0, const int i1, const int i2,
-                             const int i3, const int i4, const int i5)
+static void StoreQuadIndices(uint32_t* pIndices, const int32_t baseVert, const int32_t i0, const int32_t i1,
+                             const int32_t i2, const int32_t i3, const int32_t i4, const int32_t i5)
 {
-	pIndices[trackIndices++] = baseVert + i0;
-	pIndices[trackIndices++] = baseVert + i1;
-	pIndices[trackIndices++] = baseVert + i2;
-	pIndices[trackIndices++] = baseVert + i3;
-	pIndices[trackIndices++] = baseVert + i4;
-	pIndices[trackIndices++] = baseVert + i5;
+	pIndices[trackIndices++] = (uint32_t)(baseVert + i0);
+	pIndices[trackIndices++] = (uint32_t)(baseVert + i1);
+	pIndices[trackIndices++] = (uint32_t)(baseVert + i2);
+	pIndices[trackIndices++] = (uint32_t)(baseVert + i3);
+	pIndices[trackIndices++] = (uint32_t)(baseVert + i4);
+	pIndices[trackIndices++] = (uint32_t)(baseVert + i5);
 }
 
-void RemoveShadowTriangles(void)
+void scr_shadow_clear(void)
 {
 	numShadowVertices = 0;
 }
 
-void StoreShadowTriangle(const Vec3& v1, const Vec3& v2, const Vec3& v3, const int32_t other_colour)
+void scr_shadow_store(const scr_v3* v1, const scr_v3* v2, const scr_v3* v3, const int32_t other_colour)
 {
-	if (!pShadowVertices) return;
-
-	const uint32_t colour = SCRGB(other_colour ? SCR_BASE_COLOUR + 15 : SCR_BASE_COLOUR + 5);
-	const Vec3 verts[] = {v1, v2, v3};
-	for (const auto& v : verts)
+	if (numShadowVertices + 3 > MAX_VERTICES_PER_SHADOW)
 	{
-		SceneVertex& sv = pShadowVertices[numShadowVertices];
-		sv.pos = v;
-		sv.color = colour;
-		sv.tu = 0;
-		sv.tv = 0;
+		return;
+	}
+
+	const uint32_t colour = scr_rgb(other_colour ? SCR_BASE_COLOUR + 15 : SCR_BASE_COLOUR + 5);
+	const scr_v3* verts[3] = {v1, v2, v3};
+	for (int32_t i = 0; i < 3; ++i)
+	{
+		scr_vertex* sv = &pShadowVertices[numShadowVertices];
+		sv->pos = *verts[i];
+		sv->color = colour;
+		sv->tu = 0;
+		sv->tv = 0;
 		++numShadowVertices;
 	}
 }
 
 // Create/update piece in vertex and index buffers using indexed triangle list
-static void CreateUpdatePieceInVB(const TrackState& t, const int32_t piece, const int32_t face, SceneVertex* pVertices,
+static void CreateUpdatePieceInVB(const scr_track* t, const int32_t piece, const int32_t face, scr_vertex* pVertices,
                                   uint32_t* pIndices, const bool create)
 {
-	const int32_t numSegments = t.Track[piece].numSegments;
+	const int32_t numSegments = t->pieces[piece].num_segments;
 
-	// Store index of piece's first vertex/index when creating (used by MoveDrawBridge updates)
+	// Store index of piece's first vertex/index when creating (used by scr_move_draw_bridge updates)
 	if (create)
 	{
 		PieceFirstVertex[face][piece] = trackVertices;
@@ -1456,89 +1472,64 @@ static void CreateUpdatePieceInVB(const TrackState& t, const int32_t piece, cons
 	}
 
 	// Calculate position of piece's bottom front left corner, within world
-	// (in render-space world units, matching the COORD_3D coords).
-	const double piece_x = t.Track[piece].x * WORLD_CUBE_SIZE;
-	const double piece_y = t.Track[piece].y * WORLD_CUBE_SIZE;
-	const double piece_z = t.Track[piece].z * WORLD_CUBE_SIZE;
+	// (in render-space world units, matching the scr_coord3 coords).
+	const double piece_x = t->pieces[piece].x * WORLD_CUBE_SIZE;
+	const double piece_y = t->pieces[piece].y * WORLD_CUBE_SIZE;
+	const double piece_z = t->pieces[piece].z * WORLD_CUBE_SIZE;
 
 	if (face == ROAD)
 	{
 		for (int32_t s = 0; s < numSegments; s++)
 		{
 			const int32_t offset = s * 4;
-			uint8_t roadColourIndex = t.Track[piece].roadColour[s];
-			if (piece == t.StartLinePiece && s == numSegments - 1)
+			uint8_t roadColourIndex = t->pieces[piece].road_colour[s];
+			if (piece == t->start_line_piece && s == numSegments - 1)
+			{
 				roadColourIndex = SCR_BASE_COLOUR + 15; // white for start line
+			}
 
-			const uint32_t colour = SCRGB(roadColourIndex);
+			const uint32_t colour = scr_rgb(roadColourIndex);
 			const int32_t baseVert = trackVertices;
-			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset, pVertices, colour, 0.0f, 0.0f);
-			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 1, pVertices, colour, 1.0f, 0.0f);
-			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 4, pVertices, colour, 0.0f, 0.0f);
-			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 5, pVertices, colour, 1.0f, 0.0f);
+			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset, pVertices, colour, 0.0, 0.0);
+			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 1, pVertices, colour, 1.0, 0.0);
+			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 4, pVertices, colour, 0.0, 0.0);
+			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 5, pVertices, colour, 1.0, 0.0);
 			StoreQuadIndices(pIndices, baseVert, 0, 2, 3, 0, 3, 1);
 		}
 	}
 	else if (face == LEFT_SIDE)
 	{
-		const uint32_t colour = SCRGB(t.Track[piece].sidesColour);
+		const uint32_t colour = scr_rgb(t->pieces[piece].sides_colour);
 		for (int32_t s = 0; s < numSegments; s++)
 		{
 			const int32_t offset = s * 4;
 			const int32_t baseVert = trackVertices;
-			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset, pVertices, colour, 0.0f, 0.0f);
-			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 2, pVertices, colour, 0.0f, 0.0f);
-			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 4, pVertices, colour, 0.0f, 0.0f);
-			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 6, pVertices, colour, 0.0f, 0.0f);
+			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset, pVertices, colour, 0.0, 0.0);
+			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 2, pVertices, colour, 0.0, 0.0);
+			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 4, pVertices, colour, 0.0, 0.0);
+			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 6, pVertices, colour, 0.0, 0.0);
 			StoreQuadIndices(pIndices, baseVert, 0, 1, 3, 0, 3, 2);
 		}
 	}
 	else // RIGHT_SIDE
 	{
-		const uint32_t colour = SCRGB(t.Track[piece].sidesColour);
+		const uint32_t colour = scr_rgb(t->pieces[piece].sides_colour);
 		for (int32_t s = 0; s < numSegments; s++)
 		{
 			const int32_t offset = s * 4;
 			const int32_t baseVert = trackVertices;
-			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 1, pVertices, colour, 0.0f, 0.0f);
-			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 3, pVertices, colour, 0.0f, 0.0f);
-			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 5, pVertices, colour, 0.0f, 0.0f);
-			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 7, pVertices, colour, 0.0f, 0.0f);
+			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 1, pVertices, colour, 0.0, 0.0);
+			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 3, pVertices, colour, 0.0, 0.0);
+			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 5, pVertices, colour, 0.0, 0.0);
+			StorePieceVertex(t, piece, piece_x, piece_y, piece_z, offset + 7, pVertices, colour, 0.0, 0.0);
 			StoreQuadIndices(pIndices, baseVert, 2, 3, 1, 2, 1, 0);
 		}
 	}
 }
 
 // Shadow rendering (on the track surface)
-void CreateShadowVertexBuffer(void)
+void scr_track_vertices_create(const scr_track* t)
 {
-	if (pShadowVertices == nullptr)
-	{
-		maxShadowVertices = MAX_VERTICES_PER_SHADOW;
-		pShadowVertices = new SceneVertex[maxShadowVertices];
-	}
-	numShadowVertices = 0;
-}
-
-void FreeShadowVertexBuffer(void)
-{
-	delete[] pShadowVertices;
-	pShadowVertices = nullptr;
-}
-
-void CreateTrackVertexBuffer(const TrackState& t)
-{
-	if (pTrackVertices == nullptr)
-	{
-		maxTrackVertices = MAX_VERTICES_PER_TRACK;
-		pTrackVertices = new SceneVertex[maxTrackVertices];
-	}
-	if (pTrackIndices == nullptr)
-	{
-		maxTrackIndices = MAX_INDICES_PER_TRACK;
-		pTrackIndices = new uint32_t[maxTrackIndices];
-	}
-
 	SetSegmentTextures(t);
 
 	// convert each piece of track in turn
@@ -1546,28 +1537,28 @@ void CreateTrackVertexBuffer(const TrackState& t)
 	trackIndices = 0;
 	for (int32_t face = LEFT_SIDE; face < NUM_TRACK_FACES; face++)
 	{
-		for (int32_t piece = 0; piece < t.NumTrackPieces; piece++)
+		for (int32_t piece = 0; piece < t->num_pieces; piece++)
 		{
 			CreateUpdatePieceInVB(t, piece, face, pTrackVertices, pTrackIndices, true);
 		}
 	}
+	trackBuffersReady = true;
 }
 
-void FreeTrackVertexBuffer(void)
+void scr_track_vertices_free(void)
 {
-	delete[] pTrackVertices;
-	pTrackVertices = nullptr;
-	delete[] pTrackIndices;
-	pTrackIndices = nullptr;
+	trackBuffersReady = false;
+	trackVertices = 0;
+	trackIndices = 0;
 }
 
-// Used to update vertices and indices, e.g. by MoveDrawBridge
-static void UpdatePieceInVB(const TrackState& t, const int32_t piece)
+// Used to update vertices and indices, e.g. by scr_move_draw_bridge
+static void UpdatePieceInVB(const scr_track* t, const int32_t piece)
 {
 	const int32_t savedTrackVertices = trackVertices;
 	const int32_t savedTrackIndices = trackIndices;
 
-	if (pTrackVertices == nullptr || pTrackIndices == nullptr)
+	if (!trackBuffersReady)
 	{
 		return;
 	}
@@ -1588,110 +1579,142 @@ static void UpdatePieceInVB(const TrackState& t, const int32_t piece)
 // Track rendering
 // ---------------------------------------------------------------------------
 
-static constexpr int32_t TEXTURED_SEGMENTS_AROUND_PLAYER = 11;
+enum
+{
+	TEXTURED_SEGMENTS_AROUND_PLAYER = 11,
+	// 2 triangles × 3 indices
+	INDICES_PER_SEGMENT = 6,
+};
 
 // The middle of one face of a segment: the mean of the corners its two triangles index.
-static Vec3 SegmentFaceCentre(const int32_t firstIndex)
+static scr_v3 SegmentFaceCentre(const int32_t firstIndex)
 {
-	Vec3 sum;
-	for (int32_t i = 0; i < 6; ++i) sum = sum + pTrackVertices[pTrackIndices[firstIndex + i]].pos;
-	return sum / 6.0;
+	scr_v3 sum = scr_v3_make(0, 0, 0);
+	for (int32_t i = 0; i < 6; ++i)
+	{
+		sum = scr_v3_add(sum, pTrackVertices[pTrackIndices[firstIndex + i]].pos);
+	}
+	return scr_v3_div(sum, 6.0);
 }
 
-void DrawTrack(const TrackState& t, const GameModeType GameMode, SceneRenderer& r, const int32_t playerCurrentPiece,
-               const int32_t playerCurrentSegment, const std::vector<RoadTexture>& roadTextures)
+static const scr_v3* TrackPos(const int32_t index)
 {
-	if (t.TrackID == NO_TRACK) return;
+	return &pTrackVertices[pTrackIndices[index]].pos;
+}
 
-	if (!pTrackVertices || !pTrackIndices || t.NumTrackSegments <= 0) return;
+void scr_draw_track(const scr_track* t, const scr_mode GameMode, scr_scene* r, const int32_t playerCurrentPiece,
+                    const int32_t playerCurrentSegment, const scr_road_texture roadTextures[SCR_ROAD_TEXTURES])
+{
+	if (t->track_id == NO_TRACK)
+	{
+		return;
+	}
 
-	constexpr int32_t indicesPerSegment = 6; // 2 triangles × 3 indices
+	if (!trackBuffersReady || t->num_segments <= 0)
+	{
+		return;
+	}
+
 	const int32_t leftFirstIndex = PieceFirstIndex[LEFT_SIDE][0];
 	const int32_t rightFirstIndex = PieceFirstIndex[RIGHT_SIDE][0];
 	const int32_t roadFirstIndex = PieceFirstIndex[ROAD][0];
 
 	// A race draws road lines on the segments around the player; the track menu and preview draw none.
 	const bool roadLines = GameMode != TRACK_MENU && GameMode != TRACK_PREVIEW;
-	const int32_t texturedCount = roadLines ? std::min(t.NumTrackSegments, TEXTURED_SEGMENTS_AROUND_PLAYER * 2 + 1) : 0;
-	const int32_t centreSegment = t.Track[playerCurrentPiece].firstSegment + playerCurrentSegment;
-	const int32_t firstTexturedSegment = (centreSegment - TEXTURED_SEGMENTS_AROUND_PLAYER + t.NumTrackSegments) %
-	                                     t.NumTrackSegments;
+	const int32_t texturedCount = roadLines ? (t->num_segments < TEXTURED_SEGMENTS_AROUND_PLAYER * 2 + 1
+	                                               ? t->num_segments
+	                                               : TEXTURED_SEGMENTS_AROUND_PLAYER * 2 + 1)
+	                                        : 0;
+	const int32_t centreSegment = t->pieces[playerCurrentPiece].first_segment + playerCurrentSegment;
+	const int32_t firstTexturedSegment = (centreSegment - TEXTURED_SEGMENTS_AROUND_PLAYER + t->num_segments) %
+	                                     t->num_segments;
 
-	static std::vector<uint32_t> groups;
-	groups.resize(t.NumTrackSegments);
+	static uint32_t groups[MAX_PIECES_PER_TRACK * MAX_SEGMENTS_PER_PIECE];
 
-	for (int32_t s = 0; s < t.NumTrackSegments; ++s)
+	for (int32_t s = 0; s < t->num_segments; ++s)
 	{
-		const RoadTexture* texture = nullptr;
-		if ((s - firstTexturedSegment + t.NumTrackSegments) % t.NumTrackSegments < texturedCount)
+		const scr_road_texture* texture = NULL;
+		if ((s - firstTexturedSegment + t->num_segments) % t->num_segments < texturedCount)
 		{
-			const size_t textureIndex = SegmentRoadTexture[s];
-			texture = textureIndex < roadTextures.size() ? &roadTextures[textureIndex] : nullptr;
+			const int32_t textureIndex = SegmentRoadTexture[s];
+			texture = textureIndex >= 0 && textureIndex < SCR_ROAD_TEXTURES ? &roadTextures[textureIndex] : NULL;
 		}
 
 		// A segment is drawn whole, placed by its farthest point so a car on it comes after it: the solid of its
 		// road and the walls hanging from the road's edges to their feet.
-		const int32_t leftWall = leftFirstIndex + s * indicesPerSegment;
-		const int32_t rightWall = rightFirstIndex + s * indicesPerSegment;
-		const int32_t road = roadFirstIndex + s * indicesPerSegment;
+		const int32_t leftWall = leftFirstIndex + s * INDICES_PER_SEGMENT;
+		const int32_t rightWall = rightFirstIndex + s * INDICES_PER_SEGMENT;
+		const int32_t road = roadFirstIndex + s * INDICES_PER_SEGMENT;
 
-		groups[s] = r.BeginSolid((SegmentFaceCentre(leftWall) + SegmentFaceCentre(rightWall)) / 2.0);
-		r.DrawIndexedTriangleList(pTrackVertices, pTrackIndices, leftWall, 2);
-		r.DrawIndexedTriangleList(pTrackVertices, pTrackIndices, rightWall, 2);
-		r.DrawIndexedTriangleList(pTrackVertices, pTrackIndices, road, 2, texture);
-		r.EndGroup();
+		const scr_v3 centre = scr_v3_div(scr_v3_add(SegmentFaceCentre(leftWall), SegmentFaceCentre(rightWall)), 2.0);
+		groups[s] = scr_scene_begin_solid(r, &centre);
+		scr_scene_indexed_triangles(r, pTrackVertices, pTrackIndices, leftWall, 2, NULL);
+		scr_scene_indexed_triangles(r, pTrackVertices, pTrackIndices, rightWall, 2, NULL);
+		scr_scene_indexed_triangles(r, pTrackVertices, pTrackIndices, road, 2, texture);
+		scr_scene_end_group(r);
 	}
 
 	// Where a segment ends the next begins, beyond the plane of the joint; of the two, the one on the eye's
 	// side of it comes last. The road's first triangle runs from its near left corner to its far corners, and
 	// the left wall's to its far foot.
-	for (int32_t s = 0; s < t.NumTrackSegments; ++s)
+	for (int32_t s = 0; s < t->num_segments; ++s)
 	{
-		const int32_t road = roadFirstIndex + s * indicesPerSegment;
-		const int32_t leftWall = leftFirstIndex + s * indicesPerSegment;
-		const int32_t next = (s + 1) % t.NumTrackSegments;
-		const bool eyeBeyond = r.IsEyeAcross(pTrackVertices[pTrackIndices[road + 1]].pos,
-		                                     pTrackVertices[pTrackIndices[road + 2]].pos,
-		                                     pTrackVertices[pTrackIndices[leftWall + 2]].pos,
-		                                     pTrackVertices[pTrackIndices[road]].pos);
-		if (eyeBeyond) r.OrderGroups(groups[s], groups[next]);
-		else r.OrderGroups(groups[next], groups[s]);
+		const int32_t road = roadFirstIndex + s * INDICES_PER_SEGMENT;
+		const int32_t leftWall = leftFirstIndex + s * INDICES_PER_SEGMENT;
+		const int32_t next = (s + 1) % t->num_segments;
+		const bool eyeBeyond = scr_scene_is_eye_across(r, TrackPos(road + 1), TrackPos(road + 2),
+		                                               TrackPos(leftWall + 2), TrackPos(road));
+		if (eyeBeyond)
+		{
+			scr_scene_order_groups(r, groups[s], groups[next]);
+		}
+		else
+		{
+			scr_scene_order_groups(r, groups[next], groups[s]);
+		}
 	}
 }
 
-void DrawOpponentShadow(SceneRenderer& r)
+void scr_draw_opponent_shadow(scr_scene* r)
 {
-	if (pShadowVertices && numShadowVertices > 0) r.DrawTriangleList(pShadowVertices, 0, numShadowVertices / 3);
+	if (numShadowVertices > 0)
+	{
+		scr_scene_triangles(r, pShadowVertices, 0, numShadowVertices / 3, NULL);
+	}
 }
 
 // ---------------------------------------------------------------------------
 // Draw Bridge animation
 // ---------------------------------------------------------------------------
 
-static constexpr int32_t NUM_DRAW_BRIDGE_Y_VALUES = 15;
+enum
+{
+	NUM_DRAW_BRIDGE_Y_VALUES = 15
+};
 
 static int32_t on_draw_bridge_offset = 0;
 static int32_t draw_bridge_frame_count = 0;
 static int32_t draw_bridge_y_list[NUM_DRAW_BRIDGE_Y_VALUES];
 
 // Opponent's speed values for driving up the Draw Bridge (one value for each height)
-static uint8_t TAB5a996[16] = {0xd2, 0xbb, 0xb7, 0xb3, 0xb1, 0xad, 0xab, 0xa7,
-                               0xa6, 0xa4, 0xa2, 0xa1, 0x9f, 0x9f, 0x9f, 0x9e};
+static const uint8_t TAB5a996[16] = {0xd2, 0xbb, 0xb7, 0xb3, 0xb1, 0xad, 0xab, 0xa7,
+                                     0xa6, 0xa4, 0xa2, 0xa1, 0x9f, 0x9f, 0x9f, 0x9e};
 // Opponent's speed values for approaching the Draw Bridge
-static uint8_t TAB5a9a6[16] = {0xf7, 0xf7, 0xf6, 0xf6, 0xf5, 0xf5, 0xf6, 0xf7,
-                               0xf8, 0xf9, 0xfb, 0xfd, 0xff, 0x02, 0x05, 0xfd};
+static const uint8_t TAB5a9a6[16] = {0xf7, 0xf7, 0xf6, 0xf6, 0xf5, 0xf5, 0xf6, 0xf7,
+                                     0xf8, 0xf9, 0xfb, 0xfd, 0xff, 0x02, 0x05, 0xfd};
 
-extern uint8_t opponents_speed_values[NUM_TRACKS][MAX_PIECES_PER_TRACK];
-
-void MoveDrawBridge(const TrackState& t, const GameState& game)
+void scr_move_draw_bridge(scr_track* t, const scr_game* game)
 {
 	int32_t f, i, yinc;
 
-	if (t.TrackID != DRAW_BRIDGE) return;
+	if (t->track_id != DRAW_BRIDGE)
+	{
+		return;
+	}
 
-	const bool playerOnBridge = game.player_current_piece >= 51 && game.player_current_piece < 56;
-	const bool opponentOnBridge = game.opponents_current_piece >= 51 && game.opponents_current_piece < 56;
-	const bool opponentApproaching = game.opponents_current_piece >= 48 && game.opponents_current_piece < 51 &&
+	const bool playerOnBridge = game->player_current_piece >= 51 && game->player_current_piece < 56;
+	const bool opponentOnBridge = game->opponents_current_piece >= 51 && game->opponents_current_piece < 56;
+	const bool opponentApproaching = game->opponents_current_piece >= 48 && game->opponents_current_piece < 51 &&
 	                                 on_draw_bridge_offset != 0;
 
 	if (playerOnBridge || opponentOnBridge || opponentApproaching)
@@ -1709,11 +1732,14 @@ void MoveDrawBridge(const TrackState& t, const GameState& game)
 
 		// get height value between 0 and 15
 		int32_t height = (draw_bridge_frame_count & 0x1f) - 0x10;
-		if (height < 0) height = abs(height) - 1;
+		if (height < 0)
+		{
+			height = -height - 1;
+		}
 
 		// Set opponent's required speed values for driving up the Draw Bridge
-		opponents_speed_values[DRAW_BRIDGE][51] = TAB5a996[height];
-		opponents_speed_values[DRAW_BRIDGE][52] = TAB5a996[height];
+		scr_opponent_set_speed_value(DRAW_BRIDGE, 51, TAB5a996[height]);
+		scr_opponent_set_speed_value(DRAW_BRIDGE, 52, TAB5a996[height]);
 
 		// populate y value array for current height
 		int32_t y = yinc = (height + 4) << 5;
@@ -1741,7 +1767,10 @@ void MoveDrawBridge(const TrackState& t, const GameState& game)
 		UpdatePieceInVB(t, 54);
 		UpdatePieceInVB(t, 55);
 
-		if (game.opponents_current_piece != 47) return;
+		if (game->opponents_current_piece != 47)
+		{
+			return;
+		}
 
 		f = draw_bridge_frame_count;
 	}
@@ -1752,11 +1781,11 @@ void MoveDrawBridge(const TrackState& t, const GameState& game)
 	for (i = 0; i < 3; i++)
 	{
 		speed += TAB5a9a6[idx];
-		opponents_speed_values[DRAW_BRIDGE][48 + i] = static_cast<uint8_t>(speed);
+		scr_opponent_set_speed_value(DRAW_BRIDGE, 48 + i, (uint8_t)speed);
 	}
 }
 
-static void UpdateDrawBridgeYCoords(const TrackState& t, const int32_t piece, const int32_t firstCoord,
+static void UpdateDrawBridgeYCoords(scr_track* t, const int32_t piece, const int32_t firstCoord,
                                     const int32_t lastCoord, const int32_t firstYIndex,
                                     const int32_t direction) // 1 or -1
 {
@@ -1770,96 +1799,153 @@ static void UpdateDrawBridgeYCoords(const TrackState& t, const int32_t piece, co
 		// top left y
 		int32_t y = draw_bridge_y_list[j];
 		y += leftOverallShift;
-		t.Track[piece].coords[(i * 4)].y = y * PC_FACTOR;
+		t->pieces[piece].coords[(i * 4)].y = y * PC_FACTOR;
 
 		// top right y
 		y = draw_bridge_y_list[j];
 		y += rightOverallShift;
-		t.Track[piece].coords[i * 4 + 1].y = y * PC_FACTOR;
+		t->pieces[piece].coords[i * 4 + 1].y = y * PC_FACTOR;
 	}
 }
 
-void ResetDrawBridge(const TrackState& t, GameState& p)
+void scr_reset_draw_bridge(scr_track* t, scr_game* p)
 {
 	on_draw_bridge_offset = 0;
 	draw_bridge_frame_count = 0;
 
 	// Set car's position to start piece, so that Draw Bridge will move
-	p.player_current_piece = p.opponents_current_piece = t.PlayersStartPiece;
+	p->player_current_piece = p->opponents_current_piece = t->players_start_piece;
 
-	MoveDrawBridge(t, p);
+	scr_move_draw_bridge(t, p);
 }
 
 // ---------------------------------------------------------------------------
 // Track data loading from Amiga resource files
 // ---------------------------------------------------------------------------
 
-static int32_t ReadAmigaTrackData(TrackState& t, const int32_t track)
+// ---------------------------------------------------------------------------
+// Track data loading from the Amiga's track files
+// ---------------------------------------------------------------------------
+
+// Each track file: its piece count and start piece, four bytes per piece, two shifts per piece, and two boosts.
+enum
 {
-	// clang-format off
-	static std::string_view track_resource_names[NUM_TRACKS] =
+	TRACK_FILE_SIZE = 2 + 4 * MAX_PIECES_PER_TRACK + 4 * MAX_PIECES_PER_TRACK + 2
+};
+
+static dd_view_u8 s_trackFiles[NUM_TRACKS];
+
+void scr_set_track_files(const dd_view_u8 files[NUM_TRACKS])
+{
+	for (int32_t n = 0; n < NUM_TRACKS; n++)
 	{
-		"LittleRamp.bin",
-		"SteppingStones.bin",
-		"HumpBack.bin",
-		"BigRamp.bin",
-		"SkiJump.bin",
-		"DrawBridge.bin",
-		"HighJump.bin",
-		"RollerCoaster.bin"
-	};
-	// clang-format on
-	static const uint8_t* track_buffer_ptrs[NUM_TRACKS];
-	static int32_t first_time = true;
+		s_trackFiles[n] = files[n];
+	}
+}
 
-	// read all tracks on first call
-	if (first_time)
+// A track's data indexes the track's pieces and the piece templates: it holds at least one piece and no more than a
+// track has room for, starts on one of them, and gives each a template with a shape.
+static bool AmigaTrackDataValid(const int32_t track)
+{
+	if (track < 0 || track >= NUM_TRACKS || s_trackFiles[track].len < TRACK_FILE_SIZE)
 	{
-		first_time = false;
-
-		for (int32_t n = 0; n < NUM_TRACKS; n++)
-		{
-			const auto buf = platform::embedded_resource_data(track_resource_names[n]);
-			if (buf.empty()) return false;
-
-			track_buffer_ptrs[n] = buf.data();
-		}
+		return false;
 	}
 
-	const auto* buffer = reinterpret_cast<const uint8_t*>(track_buffer_ptrs[track]);
+	const uint8_t* buffer = s_trackFiles[track].p;
+	const int32_t numPieces = buffer[0];
+	if (numPieces < 1 || numPieces > MAX_PIECES_PER_TRACK || buffer[1] >= numPieces)
+	{
+		return false;
+	}
+
+	const uint8_t* angleAndTemplate = buffer + 2 + MAX_PIECES_PER_TRACK;
+	for (int32_t piece = 0; piece < numPieces; piece++)
+	{
+		const int32_t templateNum = angleAndTemplate[piece] & 0x0f;
+		if (templateNum >= (int32_t)(sizeof(Piece_Templates) / sizeof(Piece_Templates[0])) ||
+		    Piece_Templates[templateNum].pieceXZ == NULL)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static void ReadAmigaTrackData(scr_track* t, const int32_t track)
+{
+	const uint8_t* buffer = s_trackFiles[track].p;
 
 	// transfer track data into final locations
 	int32_t i = 0;
-	t.NumTrackPieces = buffer[i++];
-	t.PlayersStartPiece = buffer[i++];
-	t.StartLinePiece = t.PlayersStartPiece;
+	t->num_pieces = buffer[i++];
+	t->players_start_piece = buffer[i++];
+	t->start_line_piece = t->players_start_piece;
 
-	t.HalfALapPiece = t.StartLinePiece + t.NumTrackPieces / 2;
-	if (t.HalfALapPiece >= t.NumTrackPieces) t.HalfALapPiece -= t.NumTrackPieces;
-
-	for (int32_t j = 0; j < MAX_PIECES_PER_TRACK; i++, j++) Piece_X_Z_Position[j] = static_cast<char>(buffer[i]);
-
-	for (int32_t j = 0; j < MAX_PIECES_PER_TRACK; i++, j++) Piece_Angle_And_Template[j] = static_cast<char>(buffer[i]);
-
-	for (int32_t j = 0; j < MAX_PIECES_PER_TRACK; i++, j++) Left_Y_Coordinate_ID[j] = static_cast<char>(buffer[i]);
-
-	for (int32_t j = 0; j < MAX_PIECES_PER_TRACK; i++, j++) Right_Y_Coordinate_ID[j] = static_cast<char>(buffer[i]);
-
-	for (int32_t j = 0; j < MAX_PIECES_PER_TRACK; j++)
+	t->half_a_lap_piece = t->start_line_piece + t->num_pieces / 2;
+	if (t->half_a_lap_piece >= t->num_pieces)
 	{
-		const uint8_t hi = buffer[i++];
-		const uint8_t lo = buffer[i++];
-		Left_Overall_Y_Shift[j] = static_cast<int16_t>(hi << 8 | lo);
+		t->half_a_lap_piece -= t->num_pieces;
+	}
+
+	for (int32_t j = 0; j < MAX_PIECES_PER_TRACK; i++, j++)
+	{
+		Piece_X_Z_Position[j] = buffer[i];
+	}
+
+	for (int32_t j = 0; j < MAX_PIECES_PER_TRACK; i++, j++)
+	{
+		Piece_Angle_And_Template[j] = buffer[i];
+	}
+
+	for (int32_t j = 0; j < MAX_PIECES_PER_TRACK; i++, j++)
+	{
+		Left_Y_Coordinate_ID[j] = buffer[i];
+	}
+
+	for (int32_t j = 0; j < MAX_PIECES_PER_TRACK; i++, j++)
+	{
+		Right_Y_Coordinate_ID[j] = buffer[i];
 	}
 
 	for (int32_t j = 0; j < MAX_PIECES_PER_TRACK; j++)
 	{
 		const uint8_t hi = buffer[i++];
 		const uint8_t lo = buffer[i++];
-		Right_Overall_Y_Shift[j] = static_cast<int16_t>(hi << 8 | lo);
+		Left_Overall_Y_Shift[j] = (int16_t)(hi << 8 | lo);
 	}
 
-	t.StandardBoost = buffer[i++];
-	t.SuperBoost = buffer[i++];
-	return true;
+	for (int32_t j = 0; j < MAX_PIECES_PER_TRACK; j++)
+	{
+		const uint8_t hi = buffer[i++];
+		const uint8_t lo = buffer[i++];
+		Right_Overall_Y_Shift[j] = (int16_t)(hi << 8 | lo);
+	}
+
+	t->standard_boost = buffer[i++];
+	t->super_boost = buffer[i++];
+}
+
+void scr_track_reset(scr_track* t)
+{
+	static const uint8_t sections[16] = {0x00, 0x80, 0x20, 0xc0, 0x00, 0x73, 0x80, 0xc0,
+	                                     0xa9, 0x59, 0x00, 0x02, 0xa9, 0x5e, 0x85, 0x4b};
+	memset(t, 0, sizeof(*t));
+	t->track_id = NO_TRACK;
+	memcpy(t->sections_car_can_be_put_on, sections, sizeof(sections));
+}
+
+void scr_track_module_reset(void)
+{
+	memset(Piece_X_Z_Position, 0, sizeof(Piece_X_Z_Position));
+	memset(Piece_Angle_And_Template, 0, sizeof(Piece_Angle_And_Template));
+	memset(Left_Y_Coordinate_ID, 0, sizeof(Left_Y_Coordinate_ID));
+	memset(Right_Y_Coordinate_ID, 0, sizeof(Right_Y_Coordinate_ID));
+	memset(Left_Overall_Y_Shift, 0, sizeof(Left_Overall_Y_Shift));
+	memset(Right_Overall_Y_Shift, 0, sizeof(Right_Overall_Y_Shift));
+	scr_track_vertices_free();
+	numShadowVertices = 0;
+	on_draw_bridge_offset = 0;
+	draw_bridge_frame_count = 0;
+	memset(draw_bridge_y_list, 0, sizeof(draw_bridge_y_list));
 }

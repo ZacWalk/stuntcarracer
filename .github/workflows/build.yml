@@ -22,13 +22,26 @@ jobs:
         shell: pwsh
         run: .\dd.ps1 test
 
+  asan:
+    runs-on: windows-2025-vs2026
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build and test with AddressSanitizer
+        shell: pwsh
+        run: .\dd.ps1 asan -L headless
+
   linux:
     runs-on: ubuntu-24.04
 
     strategy:
       fail-fast: false
       matrix:
-        config: [debug, release]
+        config: [debug, release, asan]
 
     steps:
       - name: Checkout repository
@@ -46,4 +59,21 @@ jobs:
             libpulse-dev libasound2-dev libpipewire-0.3-dev libcurl4-openssl-dev libjpeg-turbo8-dev
 
       - name: Build and test ${{ matrix.config }}
-        run: ./dd test-${{ matrix.config }}
+        run: |
+          if [ "${{ matrix.config }}" = asan ]; then
+            ./dd asan -L headless
+          else
+            ./dd test-${{ matrix.config }}
+          fi
+
+  macos:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build and test Debug and Release
+        run: ./dd test -L headless

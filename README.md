@@ -1,24 +1,15 @@
 # Stunt Car Racer
 
-[![Build](https://github.com/ZacWalk/stuntcarracer/actions/workflows/build.yml/badge.svg)](https://github.com/ZacWalk/stuntcarracer/actions/workflows/build.yml)
+A C17 port of Geoff Crammond's 1989 racing game, based on
+[stuntcarremake](https://sourceforge.net/projects/stuntcarremake/). Race
+head-to-head on eight elevated tracks with jumps and broken bridges.
 
-A C++23 port, for Windows, Linux and macOS, of Geoff Crammond's 1989
-elevated-track racing game, based on
-[stuntcarremake](http://sourceforge.net/projects/stuntcarremake/). Two cars race
-head-to-head over ramps and broken bridges; the track is the obstacle.
+![Outside camera view of two cars starting a race on Roller Coaster, with a steep climb ahead](stuntcarracer.png)
 
-![Stunt Car Racer from the outside camera: the opponent pulls alongside the player's car as a race starts](stuntcarracer.png)
-
-## How it works
-
-The game keeps its own 3D pipeline but draws with
-[libdesktop](https://github.com/ZacWalk/libdesktop)'s 2D polygons:
-[src/render.scene.cpp](src/render.scene.cpp) lights, clips and projects each
-face and paints the faces far to near - the painter's algorithm - between the
-backdrop and the HUD. A libdesktop `ui::shell` runs it at the Amiga's 25 steps a
-second, on Direct3D where it works on Windows and the software renderer on
-Linux. Without an audio device, or in an agent's session, it runs silent and its
-title says "(no sound)". Tracks, sounds and textures are compiled in.
+The game runs in a single [libdesktop](../libdesktop/README.md)
+canvas beneath the menu bar. Its own 3D renderer projects flat-shaded polygons
+into libdesktop's 2D draw list. At normal speed, the original physics run at
+25 steps per second.
 
 ## Playing
 
@@ -30,71 +21,44 @@ press, as the screen's bottom line says. <kbd>Esc</kbd> returns to the track
 menu, <kbd>P</kbd> pauses and <kbd>O</kbd> resumes, <kbd>R</kbd> turns the car
 round and <kbd>Z</kbd> restarts the race. <kbd>F5</kbd> shows the version and
 frame rate, and <kbd>F9</kbd>/<kbd>F10</kbd> change the game's speed. The menus
-hold all of these.
+hold all but the driving keys.
 
-There is **no game-over state**. The original stopped the cars six seconds after
-the finish and showed *GAME OVER*; this port never enters that state, so the
-*RACE WON* or *RACE LOST* banner flashes while the race carries on until
-<kbd>Esc</kbd> or <kbd>Z</kbd>. `GAME_OVER` is declared and handled in
-`src/game.cpp`, but nothing sets it.
+At the finish, *RACE WON* or *RACE LOST* flashes while the cars carry on for
+six seconds at normal game speed. The cars then stop and the result stays on
+screen. Press <kbd>Z</kbd> for another race or <kbd>Esc</kbd> for the track menu.
 
-## Building
+## Build and run
 
-Windows x64 needs Visual Studio with the Desktop C++ workload, which
-`dd.ps1` finds, with its CMake and Ninja.
-libdesktop is built from a sibling `../libdesktop` checkout where there is one,
-otherwise fetched at the revision pinned in `cmake/dd-dependencies.json`.
+**A sibling C17 `libdesktop` checkout is required.** The
+[pinned revision](cmake/dd-dependencies.json) is libdesktop's C++ API, so a
+standalone checkout stops at configure.
 
-```powershell
-.\dd.ps1 build             # both configurations
-.\dd.ps1 test -L headless  # the gate, in both; -L stuntcarracer runs the same tests
-```
+| Platform | Prerequisites | Build and launch |
+| --- | --- | --- |
+| Windows x64 | Visual Studio with Desktop development with C++ | `.\dd.ps1 run` |
+| Linux | GCC, CMake, Ninja and the [Linux development packages](.github/workflows/build.yml) | `./dd run` |
+| macOS | Xcode Command Line Tools, CMake and Ninja | `./dd run` |
 
-The game is `exe\stunt-car-racer-64.exe` (`stunt-car-racer-64d.exe` for Debug).
-Linux (GCC 13,
-CMake, Ninja and libdesktop's Linux dependencies —
-[.github/workflows/build.yml](.github/workflows/build.yml) installs them) and
-macOS (Xcode Command Line Tools, CMake and Ninja) build with `./dd` or the
-CMake presets:
+Builds go in `exe/`; macOS builds an app bundle. Rendering defaults to CPU;
+append `-gpu` to let libdesktop select a GPU backend. Without an audio device
+the game runs silent, with “(no sound)” in the title.
 
-```bash
-cmake --preset linux-release && cmake --build --preset linux-release   # or macos-release
-ctest --preset linux-release     # the gate; linux-debug / macos-debug for Debug
-./exe/stunt-car-racer-64         # play; stunt-car-racer-64d is the Debug build
-```
+Run `.\dd.ps1 test -L headless` on Windows or `./dd test -L headless` on
+Linux and macOS to build and test Debug and Release. Add Python 3.9+ for the
+MCP tests. Use `asan -L headless` in place of `test -L headless` for a sanitizer
+build. See [AGENTS.md](AGENTS.md) for test commands and the
+[design](docs/design.md) for simulation, replay and rendering.
 
-The gate is the game's own `-test` mode - physics on every track, the menus,
-pausing, window presentation and the scene's drawing order, with no window -
-`stuntcarracer-agent`, libdesktop's smoke test of the game's agent session, and
-`stuntcarracer-mcp`, which drives a race through the game's own tools (both
-Python 3.9+). `ctest --preset debug -L headless -V --no-tests=error` reruns it
-without building (`release`, `linux-debug`, `linux-release`); run directly, pipe
-both streams so that PowerShell waits:
-`& .\exe\stunt-car-racer-64.exe -test 2>&1 | Out-Host; $LASTEXITCODE`.
+## Agent mode
 
-`stunt-car-racer-64 -mcp` serves the game over MCP ([docs/mcp.md](docs/mcp.md)
-and [libdesktop's docs/mcp.md](https://github.com/ZacWalk/libdesktop/blob/main/docs/mcp.md)):
-out of sight and silent unless `-mcp-ui:visible` asks for the window, with
-`race_start`, `race_step` and `race_state` for deterministic driving and
-telemetry alongside the menus' commands.
-
-`python tools\generate_icon.py` regenerates the icon from the car and
-elevated-track vectors - `src\res\stuntcarracer.ico` in nine sizes,
-`src\res\app-icon.icns` (macOS), and `src\res\app-icon.bmp`, the window's icon
-under X11 (Wayland takes one from a desktop launcher, which the game does not
-install) - with Python 3.9+ and the vendored `tools\iconlib.py`. `--check`
-verifies them, and `--output tmp\icon-128.png --size 128` writes another size.
-
-[AGENTS.md](AGENTS.md) has the conventions for contributors and coding agents.
+Pass `-mcp` to play over MCP, out of sight and silent: choose a track and seed,
+advance the race one batch of frames at a time, or inspect telemetry and
+capture the window. See [MCP setup and tools](docs/mcp.md).
 
 ## Licence
 
-No licence is granted for this repository; see [NOTICE](NOTICE). The
-executable includes [libdesktop](https://github.com/ZacWalk/libdesktop), which
-is licensed under the Mozilla Public License 2.0, and `tools/iconlib.py` is
-vendored from libdesktop under the same licence.
-
-Before any binary distribution, first obtain the rights needed to distribute
-the game: libdesktop's licence grants no rights to the game's code or assets.
-A binary distribution must also tell its recipients where to get libdesktop's
-source code, including any changes made to it.
+No licence is granted for the game; see [NOTICE](NOTICE). Distribution
+requires rights to the game's code and assets. libdesktop and the vendored
+`tools/iconlib.py` are under the Mozilla Public License 2.0; a binary
+distribution must tell recipients where to get libdesktop's source,
+including any changes.
