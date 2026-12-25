@@ -601,6 +601,29 @@ static void HandleFrameSize(const int32_t cx, const int32_t cy)
 	scr_scene_set_projection(g_renderer, &matProj);
 }
 
+/* The opponent's shadow as the original stored it each step: two triangles over the road. Road heights are twice
+   the render units, and the shadow sits 7 above the road so that the road clips less of it. */
+static void StoreOpponentShadow(void)
+{
+	scr_shadow_clear();
+	scr_coord3 quad[4];
+	if (!scr_opponent_shadow(quad))
+	{
+		return;
+	}
+	scr_v3 v[4];
+	for (int32_t i = 0; i < 4; ++i)
+	{
+		v[i] = scr_v3_make(quad[i].x, 7.0 + quad[i].y / 2.0, quad[i].z);
+	}
+	const scr_v3* rear_left = &v[0];
+	const scr_v3* rear_right = &v[1];
+	const scr_v3* front_left = &v[2];
+	const scr_v3* front_right = &v[3];
+	scr_shadow_store(rear_left, front_left, rear_right, 0);
+	scr_shadow_store(front_left, front_right, rear_right, 0);
+}
+
 static void OnFrameRender(const scr_track* t, const scr_mode GameMode, const double fTime)
 {
 	const scr_view view = scr_view_state();
@@ -631,6 +654,7 @@ static void OnFrameRender(const scr_track* t, const scr_mode GameMode, const dou
 	case GAME_OVER:
 	{
 		/* The opponent's car, over its shadow on the road. */
+		StoreOpponentShadow();
 		(void)scr_scene_begin_group(g_renderer, SCR_PLACE_NEAREST);
 		scr_scene_set_world(g_renderer, &matWorldTrack);
 		scr_draw_opponent_shadow(g_renderer);

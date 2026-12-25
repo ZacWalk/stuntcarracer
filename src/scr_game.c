@@ -968,7 +968,7 @@ size_t scr_describe(txt_json_writer* json, const bool telemetry, char* out, cons
 	member_bool(json, "drop_start_done", game->drop_start_done);
 	member_bool(json, "off_left", game->off_left != 0);
 	member_bool(json, "off_right", game->off_right != 0);
-	member_bool(json, "wheel_off_road", game->wheel_off_road != 0);
+	member_bool(json, "wheel_off_road", game->any_wheel_off_road);
 	txt_json_writer_member_number(json, dd_string_cstr("heading_deg"), round(heading_deg * 10.0) / 10.0);
 
 	txt_json_writer_key(json, dd_string_cstr("upcoming_pieces"));

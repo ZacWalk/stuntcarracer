@@ -173,6 +173,8 @@ static scr_coord3 opp_shadow_rear_left;
 static scr_coord3 opp_shadow_rear_right;
 static scr_coord3 opp_shadow_front_left;
 static scr_coord3 opp_shadow_front_right;
+// Whether the shadow is drawn: not where either end of the car is over a black road segment.
+static bool opp_shadow_visible;
 
 // wheel heights
 static double opp_actual_height[NUM_OPP_WHEEL_POSITIONS];
@@ -222,6 +224,7 @@ typedef struct SurfaceCoords
 static void ResetOpponent(scr_game* game);
 static void CalculateOpponentsRoadWheelPositions(const scr_game* game, const scr_track* t);
 static SurfaceCoords GetSurfaceCoords(const scr_track* t, int32_t piece, int32_t segment);
+static bool IsBlackRoadSegment(const scr_track* t, int32_t piece, int32_t segment);
 static OppSurfaceResult CalcSurfacePosition(int32_t distance, int32_t z_shift);
 static double CalculateOpponentsRoadWheelHeight(const SurfaceCoords* sc, int32_t sx, int32_t sz);
 static void OpponentMovement(const scr_track* t, scr_game* player);
@@ -244,6 +247,7 @@ static void OpponentPlayerInteraction(const scr_track* t, scr_game* player);
 static void MoveOpponentToOneSide(void);
 static void OpponentPushPlayer(const scr_game* player);
 static bool CarToCarCollisionDetection(scr_game* player);
+static void ClearCarToCarCollision(void);
 
 // std::max and std::min, operand order and all: the larger (smaller) of two, the first when they are equal.
 static double MaxD(const double a, const double b)
@@ -271,6 +275,9 @@ static void ResetOpponent(scr_game* game)
 
 	opponents_z_speed = 0;
 	opponents_required_z_speed_reached = false;
+
+	// A collision detected in the last step of the previous race must not push the car in this one.
+	ClearCarToCarCollision();
 
 	game->player_close_to_opponent = false;
 	game->opponent_behind_player = false;
@@ -315,6 +322,8 @@ scr_pose scr_opponent_behaviour(scr_track* track, scr_game* game, const bool opp
 	else
 	{
 		CalculateDistancesBetweenPlayers(track, game);
+		// A paused opponent neither interacts with the player nor gives the player its slipstream.
+		game->player_close_to_opponent = false;
 	}
 
 	CalculateOpponentsRoadWheelPositions(game, track);
@@ -415,6 +424,8 @@ static void CalculateOpponentsRoadWheelPositions(const scr_game* game, const scr
 	int32_t segment = distance >> 8;
 	SurfaceCoords surface = GetSurfaceCoords(t, piece, segment);
 	const SurfaceCoords* sc = &surface;
+	// Don't draw opponent's shadow on black road segments
+	bool draw_shadow = !IsBlackRoadSegment(t, piece, segment);
 
 	// Calculate segment left side x,z at opponents.distance.into.section.minus64
 	const OppSurfaceResult surfLeft = CalcSurfacePosition(distance, opp_steering[STEER_LEFT]);
@@ -551,6 +562,10 @@ static void CalculateOpponentsRoadWheelPositions(const scr_game* game, const scr
 	// Fetch 4 surface co-ords surrounding front wheels
 	segment = distance >> 8;
 	surface = GetSurfaceCoords(t, piece, segment);
+	if (IsBlackRoadSegment(t, piece, segment))
+	{
+		draw_shadow = false;
+	}
 
 	sz = distance & 0xff;                  // z position of front wheel
 	sx = opponents_road_x_position & 0xff; // x position of front wheel
@@ -565,6 +580,33 @@ static void CalculateOpponentsRoadWheelPositions(const scr_game* game, const scr
 	// Calculate front right road y co-ordinate
 	sx = opponents_road_x_position + opponents_x_span; // x position of front right wheel
 	opp_front_right_road_pos.y = CalculateOpponentsRoadWheelHeight(sc, sx, sz);
+
+	// Calculate front left and right shadow y co-ordinates
+	sx = opponents_road_x_position - opponents_shadow_x_span;
+	opp_shadow_front_left.y = CalculateOpponentsRoadWheelHeight(sc, sx, sz);
+	sx = opponents_road_x_position + opponents_shadow_x_span;
+	opp_shadow_front_right.y = CalculateOpponentsRoadWheelHeight(sc, sx, sz);
+
+	opp_shadow_visible = draw_shadow;
+}
+
+static bool IsBlackRoadSegment(const scr_track* t, const int32_t piece, const int32_t segment)
+{
+	return segment >= 0 && segment < t->pieces[piece].num_segments &&
+	       t->pieces[piece].road_colour[segment] == SCR_BASE_COLOUR + 0;
+}
+
+bool scr_opponent_shadow(scr_coord3 quad[4])
+{
+	if (!opp_shadow_visible)
+	{
+		return false;
+	}
+	quad[0] = opp_shadow_rear_left;
+	quad[1] = opp_shadow_rear_right;
+	quad[2] = opp_shadow_front_left;
+	quad[3] = opp_shadow_front_right;
+	return true;
 }
 
 static SurfaceCoords GetSurfaceCoords(const scr_track* t, const int32_t piece, int32_t segment)
@@ -1268,6 +1310,17 @@ static bool CarToCarCollisionDetection(scr_game* player)
 
 static int32_t cars_collided_delay = 0;
 
+static void ClearCarToCarCollision(void)
+{
+	collision_bounce_count = 0;
+	collision_z_calculated = 0;
+	cars_collided = 0;
+	car_to_car_x_acceleration = 0;
+	car_to_car_y_acceleration = 0;
+	car_to_car_z_acceleration = 0;
+	cars_collided_delay = 0;
+}
+
 void scr_car_to_car_collision(scr_game* player, scr_sound* sound)
 {
 	if (cars_collided_delay > 0)
@@ -1592,6 +1645,7 @@ void scr_opponent_reset(void)
 	memset(&opp_shadow_rear_right, 0, sizeof opp_shadow_rear_right);
 	memset(&opp_shadow_front_left, 0, sizeof opp_shadow_front_left);
 	memset(&opp_shadow_front_right, 0, sizeof opp_shadow_front_right);
+	opp_shadow_visible = false;
 	memset(opp_actual_height, 0, sizeof opp_actual_height);
 	opp_smallest_difference = 0;
 	opp_old_rear_left_difference = 0;
@@ -1618,14 +1672,8 @@ void scr_opponent_reset(void)
 	memset(distances_around_road, 0, sizeof distances_around_road);
 	total_road_distance = 0;
 	previousTrackID = NO_TRACK;
-	collision_bounce_count = 0;
-	collision_z_calculated = 0;
+	ClearCarToCarCollision();
 	x_difference = 0;
 	player_to_right = 0;
-	cars_collided = 0;
-	car_to_car_x_acceleration = 0;
-	car_to_car_y_acceleration = 0;
-	car_to_car_z_acceleration = 0;
-	cars_collided_delay = 0;
 	opponents_suggested_road_x_position = 0;
 }

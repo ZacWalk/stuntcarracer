@@ -179,6 +179,7 @@ void scr_reset_player(scr_game* player)
 	// calculated
 	player->off_left = 0, player->off_right = 0;
 	player->wheel_off_road = 0, player->distance_off_road = 0;
+	player->any_wheel_off_road = false;
 	player->at_side_byte = 0, player->which_side_byte = 0;
 	player->smaller_limit_required = false;
 
@@ -660,9 +661,14 @@ static void CalculateRoadWheelHeights(scr_track* track, scr_game* player)
 	wheel_pos[REAR].y = player->rear_road_height;
 
 	// calculate world road height at wheel positions
+	player->any_wheel_off_road = false;
 	for (int32_t i = 0; i < NUM_WHEEL_POSITIONS; i++)
 	{
 		const double height = CalculateWorldRoadHeight(track, player, i, wheel_pos[i].x, wheel_pos[i].z);
+		if (player->wheel_off_road)
+		{
+			player->any_wheel_off_road = true;
+		}
 
 		wheel_pos[i].y = CalculateRoadWheelHeight(player, height, wheel_pos[i].y);
 

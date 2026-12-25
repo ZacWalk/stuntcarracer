@@ -1,6 +1,7 @@
 /* The car's physics, driven directly with no window and no sound: on every track the crane lowers the car onto the
    road and it rests there; a point on a straight segment is found on that segment; driving flat out never sinks the
    car into the road or lands it inside a ramp; and a track whose data cannot be read is refused. */
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -344,11 +345,109 @@ static void malformed_track_refused(dd_test* t)
 	scr_test_end();
 }
 
+/* Steering off the side of Little Ramp's road: the telemetry's wheel_off_road, which reads any_wheel_off_road after the
+   step, sees a wheel leave the road before the car falls from the track. */
+static void wheel_off_road_is_observed(dd_test* t)
+{
+	if (!scr_test_begin(t, 1))
+	{
+		return;
+	}
+	scr_track* track = scr_track_state_mut();
+	scr_game* game = scr_game_state_mut();
+	if (!scr_test_expect_track(t, scr_convert_track(track, LITTLE_RAMP), LITTLE_RAMP, "the track converts", __FILE__,
+	                           __LINE__))
+	{
+		scr_test_end();
+		return;
+	}
+	reset_for_new_test(game);
+	car_vars car = {0};
+	for (int i = 0; i < 300 && (game->on_chains || !game->touching_road); ++i)
+	{
+		step_frame(&car, 0);
+	}
+	bool seen = false;
+	for (int i = 0; i < 2000 && !seen && game->off_track_count <= OFF_TRACK_LIMIT; ++i)
+	{
+		step_frame(&car, KEY_P1_ACCEL | KEY_P1_LEFT);
+		seen = game->any_wheel_off_road;
+	}
+	scr_test_expect_track(t, seen, LITTLE_RAMP, "a wheel off the road is seen after a step", __FILE__, __LINE__);
+	scr_test_end();
+}
+
+/* A paused opponent gives no slipstream: the flag it set while moving does not outlive the pause. */
+static void paused_opponent_gives_no_slipstream(dd_test* t)
+{
+	if (!scr_test_begin(t, 1))
+	{
+		return;
+	}
+	scr_track* track = scr_track_state_mut();
+	scr_game* game = scr_game_state_mut();
+	if (!scr_test_expect_track(t, scr_convert_track(track, LITTLE_RAMP), LITTLE_RAMP, "the track converts", __FILE__,
+	                           __LINE__))
+	{
+		scr_test_end();
+		return;
+	}
+	reset_for_new_test(game);
+	car_vars car = {0};
+	step_frame(&car, 0);
+	game->player_close_to_opponent = true;
+	(void)scr_opponent_behaviour(track, game, true);
+	dd_test_expect(t, !game->player_close_to_opponent, "pausing the opponent ends the slipstream", __FILE__, __LINE__);
+	scr_test_end();
+}
+
+/* The opponent's shadow is stored with the race: a quad on the road under the car, as the original drew it. */
+static void opponent_shadow_follows_the_car(dd_test* t)
+{
+	if (!scr_test_begin(t, 1))
+	{
+		return;
+	}
+	scr_game_reset_all(1);
+	scr_coord3 quad[4];
+	dd_test_expect(t, !scr_opponent_shadow(quad), "no shadow before a race", __FILE__, __LINE__);
+	if (!dd_test_expect(t, scr_start_race(LITTLE_RAMP, false, false), "the race starts", __FILE__, __LINE__))
+	{
+		scr_test_end();
+		return;
+	}
+	const scr_keys keys = {0};
+	scr_game_step(&keys);
+	const bool shown = scr_opponent_shadow(quad);
+	dd_test_expect(t, shown, "the opponent has a shadow on Little Ramp's start", __FILE__, __LINE__);
+	if (shown)
+	{
+		const scr_view view = scr_view_state();
+		double cx = 0.0, cz = 0.0;
+		for (int i = 0; i < 4; ++i)
+		{
+			cx += quad[i].x / 4.0;
+			cz += quad[i].z / 4.0;
+		}
+		const double width = fabs(quad[1].x - quad[0].x) + fabs(quad[1].z - quad[0].z);
+		const double length = fabs(quad[2].x - quad[0].x) + fabs(quad[2].z - quad[0].z);
+		const double size = width > length ? width : length;
+		dd_test_expect(t, width > 0.0 && length > 0.0, "the shadow has a width and a length", __FILE__, __LINE__);
+		dd_test_expect(t, fabs(cx - view.opponent_x) < size && fabs(cz - view.opponent_z) < size,
+		               "the shadow is under the opponent", __FILE__, __LINE__);
+	}
+	scr_game_back_to_menu();
+	scr_test_end();
+}
+
 static const dd_test_case kPhysicsCases[] = {
 	{"chain_drop_onto_track", chain_drop_onto_track},
 	{"straight_segment_selection", straight_segment_selection},
 	{"drive_and_land_on_each_track", drive_and_land_on_each_track},
 	{"malformed_track_refused", malformed_track_refused},
+	{"wheel_off_road_is_observed", wheel_off_road_is_observed},
+	{"paused_opponent_gives_no_slipstream", paused_opponent_gives_no_slipstream},
+	{"opponent_shadow_follows_the_car", opponent_shadow_follows_the_car},
 };
 
 const dd_test_suite scr_physics_suite = {"physics", kPhysicsCases, sizeof kPhysicsCases / sizeof kPhysicsCases[0]};

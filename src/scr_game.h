@@ -310,7 +310,8 @@ typedef struct scr_game
 	double rear_actual_height;
 
 	int32_t off_left, off_right;
-	int32_t wheel_off_road;
+	int32_t wheel_off_road;  /* the wheel being sampled; CalculateRoadWheelHeight clears it */
+	bool any_wheel_off_road; /* any of the three wheels, at the last road-height sample */
 	double distance_off_road;
 	int32_t at_side_byte, which_side_byte;
 	int32_t smaller_limit_required;
@@ -561,6 +562,10 @@ scr_pose scr_opponent_behaviour(scr_track* track, scr_game* game, bool opponent_
 void scr_car_to_car_collision(scr_game* player, scr_sound* sound);
 int32_t scr_if_winning(const scr_track* track, const scr_game* game, int32_t start_finish_piece);
 int32_t scr_opponents_distance(const scr_game* game);
+/* The opponent's shadow on the road at the last step, as the original drew it: its rear left, rear right, front left
+   and front right corners, x and z in render-space world units and y in road-height units. False when there is none
+   to draw (either end of the car over a black segment, or no race yet). */
+bool scr_opponent_shadow(scr_coord3 quad[4]);
 /* The Draw Bridge sets the opponent's speeds for the pieces around it as it moves. */
 void scr_opponent_set_speed_value(int32_t track, int32_t piece, uint8_t value);
 /* Restores the opponent's speed tables and the module's state. */
